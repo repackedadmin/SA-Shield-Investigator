@@ -1,0 +1,6 @@
+{
+  "name": "SA Shield Investigator",
+  "description": "Digital fraud investigation mapping, cross-case intelligence correlation, abuse takedown operations, and South African law enforcement evidence referral platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

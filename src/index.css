@@ -1,0 +1,123 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --sa-sidebar-bg: #0b192c;
+  --sa-accent: #0891b2;
+}
+
+html[data-sa-density="compact"] {
+  font-size: 14.5px;
+}
+
+html[data-sa-density="normal"] {
+  font-size: 16px;
+}
+
+html[data-sa-density="comfortable"] {
+  font-size: 17px;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Dark surface theme overrides when user enables Dark / Parrot Cyber / Stealth theme */
+html[data-sa-surface="dark"] body {
+  background-color: #090f1a;
+  color: #e2e8f0;
+}
+
+html[data-sa-surface="dark"] .bg-slate-50 {
+  background-color: #0c1424 !important;
+}
+
+html[data-sa-surface="dark"] .bg-white {
+  background-color: #111c30 !important;
+}
+
+html[data-sa-surface="dark"] .bg-slate-100 {
+  background-color: #17243c !important;
+}
+
+html[data-sa-surface="dark"] .border-slate-200,
+html[data-sa-surface="dark"] .border-slate-100 {
+  border-color: #1f2f4d !important;
+}
+
+html[data-sa-surface="dark"] .border-slate-300 {
+  border-color: #2c4066 !important;
+}
+
+html[data-sa-surface="dark"] .text-slate-900,
+html[data-sa-surface="dark"] .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html[data-sa-surface="dark"] .text-slate-700,
+html[data-sa-surface="dark"] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html[data-sa-surface="dark"] .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html[data-sa-surface="dark"] input,
+html[data-sa-surface="dark"] select,
+html[data-sa-surface="dark"] textarea {
+  background-color: #0d1626 !important;
+  color: #f1f5f9 !important;
+  border-color: #2c4066 !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* React Flow crisp institutional overrides */
+.react-flow__node {
+  font-family: var(--font-sans);
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
+
+.react-flow__controls {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+}
+
+.react-flow__controls-button {
+  background: #ffffff !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+.react-flow__controls-button:hover {
+  background: #f1f5f9 !important;
+}
+
+.react-flow__minimap {
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
