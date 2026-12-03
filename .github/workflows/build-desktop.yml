@@ -1,11 +1,15 @@
+
 name: Build SA Shield Investigator Desktop Binaries
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-linux:
@@ -20,10 +24,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Clean Previous Dependencies
+        shell: bash
+        run: |
+          rm -rf node_modules
+          rm -f package-lock.json
+          npm cache verify
 
       - name: Install Dependencies
-        run: npm install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --include=optional
+
+      - name: Install Linux Rolldown Native Binding
+        shell: bash
+        run: |
+          ROLLDOWN_VERSION=$(node -p "require('./node_modules/rolldown/package.json').version")
+          echo "Rolldown version: $ROLLDOWN_VERSION"
+          npm install --no-save --package-lock=false --legacy-peer-deps --include=optional "@rolldown/binding-linux-x64-gnu@$ROLLDOWN_VERSION"
+
+      - name: Verify Rolldown Native Binding
+        run: node -e "import('rolldown').then(() => console.log('Rolldown loaded successfully')).catch(e => { console.error(e); process.exit(1); })"
 
       - name: Build Web Frontend & Desktop Server Bundle
         run: npm run desktop:prepare
@@ -37,10 +57,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sa-shield-desktop-linux
+          if-no-files-found: error
+          retention-days: 30
           path: |
             release/*.AppImage
             release/*.deb
-            release/blockmap*.yml
+            release/*.blockmap
+            release/*.yml
 
   build-windows:
     name: Build Windows Executable (.exe)
@@ -54,10 +77,33 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Clean Previous Dependencies
+        shell: pwsh
+        run: |
+          if (Test-Path "node_modules") {
+            Remove-Item -Recurse -Force "node_modules"
+          }
+          if (Test-Path "package-lock.json") {
+            Remove-Item -Force "package-lock.json"
+          }
+          npm cache verify
 
       - name: Install Dependencies
-        run: npm install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --include=optional
+
+      - name: Install Windows Rolldown Native Binding
+        shell: pwsh
+        run: |
+          $rolldownVersion = node -p "require('./node_modules/rolldown/package.json').version"
+          Write-Host "Rolldown version: $rolldownVersion"
+          npm install --no-save --package-lock=false --legacy-peer-deps --include=optional "@rolldown/binding-win32-x64-msvc@$rolldownVersion"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Verify Rolldown Native Binding
+        run: node -e "import('rolldown').then(() => console.log('Rolldown loaded successfully')).catch(e => { console.error(e); process.exit(1); })"
 
       - name: Build Web Frontend & Desktop Server Bundle
         run: npm run desktop:prepare
@@ -71,7 +117,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sa-shield-desktop-windows
+          if-no-files-found: error
+          retention-days: 30
           path: |
             release/*.exe
             release/*.zip
-            release/blockmap*.yml
+            release/*.blockmap
+            release/*.yml
