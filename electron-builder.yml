@@ -1,10 +1,12 @@
+
 appId: za.org.sashield.investigator
 productName: SA Shield Investigator
 copyright: Copyright © SA Shield NPO
+
 asar: true
 npmRebuild: true
 
-# Keep native SQLite (better-sqlite3) unpacked so Windows .exe and Linux AppImage/.deb load the native addon cleanly
+# Keep native SQLite dependencies unpacked
 asarUnpack:
   - node_modules/better-sqlite3/**
   - node_modules/bindings/**
@@ -14,6 +16,7 @@ directories:
   output: release
   buildResources: build
 
+# Application files and runtime dependencies
 files:
   - electron/**/*
   - dist/**/*
@@ -29,6 +32,7 @@ files:
   - "!release/**"
   - "!**/*.map"
 
+# Windows executable configuration
 win:
   icon: build/icon.ico
   artifactName: "${productName}-${version}-win-${arch}.${ext}"
@@ -40,8 +44,10 @@ win:
       arch:
         - x64
 
+# Windows installation wizard
 nsis:
   oneClick: false
+  perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
@@ -49,19 +55,16 @@ nsis:
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
 
+# Windows standalone portable executable
 portable:
   artifactName: "${productName}-${version}-win-${arch}-portable.${ext}"
 
+# Linux packaging configuration
 linux:
   icon: build/icon.png
-  category: Utility;Security
+  category: Utility
   synopsis: Digital Fraud & Cybercrime Investigation Workstation
   description: Standalone SA Shield NPO investigation workstation with built-in SQLite forensic storage, visual mapping, OSINT console, and SAPS referral packaging.
-  desktop:
-    Name: SA Shield Investigator
-    Comment: SA Shield NPO Digital Investigation Workstation
-    Categories: Utility;Security;
-    StartupWMClass: SA Shield Investigator
   artifactName: "sa-shield-investigator-${version}-linux-${arch}.${ext}"
   target:
     - target: AppImage
