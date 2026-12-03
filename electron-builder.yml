@@ -21,8 +21,6 @@ files:
   - electron/**/*
   - dist/**/*
   - dist-desktop/**/*
-  - build/icon.png
-  - build/icon.ico
   - package.json
   - node_modules/better-sqlite3/**/*
   - node_modules/bindings/**/*
@@ -34,7 +32,6 @@ files:
 
 # Windows executable configuration
 win:
-  icon: build/icon.ico
   artifactName: "${productName}-${version}-win-${arch}.${ext}"
   target:
     - target: nsis
@@ -52,8 +49,6 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: SA Shield Investigator
-  installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
 
 # Windows standalone portable executable
 portable:
@@ -61,7 +56,6 @@ portable:
 
 # Linux packaging configuration
 linux:
-  icon: build/icon.png
   category: Utility
   synopsis: Digital Fraud & Cybercrime Investigation Workstation
   description: Standalone SA Shield NPO investigation workstation with built-in SQLite forensic storage, visual mapping, OSINT console, and SAPS referral packaging.
