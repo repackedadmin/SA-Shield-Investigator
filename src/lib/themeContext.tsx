@@ -64,6 +64,8 @@ const DEFAULT_PROFILE: UserSettingsProfile = {
   accent_color: '#0891B2',
   surface_mode: 'light',
   font_scale: 'normal',
+  biometric_lock_enabled: 0,
+  biometric_method: 'none',
   updated_at: '',
 };
 

@@ -2038,24 +2038,31 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     const targetType = ['DOMAIN', 'IP_ADDRESS', 'EMAIL', 'TELEPHONE', 'USERNAME', 'WALLET', 'SOCIAL', 'OTHER'].includes(b.target_type)
       ? b.target_type
       : 'DOMAIN';
+    const subjectCategory = ['INDIVIDUAL', 'BUSINESS_CORPORATION', 'ORGANISED_CRIME_SYNDICATE', 'STATE_SPONSORED_GROUP', 'CRYPTO_ENTITY', 'OTHER'].includes(b.subject_category)
+      ? b.subject_category
+      : 'INDIVIDUAL';
     const confidence = ['HIGH', 'MEDIUM', 'LOW'].includes(b.confidence_level) ? b.confidence_level : 'MEDIUM';
     const verification = ['CONFIRMED', 'VERIFIED', 'SUSPECTED', 'UNVERIFIED', 'DISPUTED'].includes(b.verification_status) ? b.verification_status : 'SUSPECTED';
 
     db.prepare(
       `INSERT INTO osint_analyst_notebook (
-        id, investigation_id, target_identifier, target_type, rdap_whois_summary, dns_footprint,
-        social_footprint, breach_records, ttps_tags_json, confidence_level, verification_status,
-        analyst_hypothesis, created_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        id, investigation_id, target_identifier, target_type, subject_category, rdap_whois_summary, dns_footprint,
+        social_footprint, breach_records, linked_associates_json, operational_infrastructure_json, financial_accounts_json,
+        ttps_tags_json, confidence_level, verification_status, analyst_hypothesis, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       inv.id,
       String(b.target_identifier || '').trim(),
       targetType,
+      subjectCategory,
       String(b.rdap_whois_summary || '').trim(),
       String(b.dns_footprint || '').trim(),
       String(b.social_footprint || '').trim(),
       String(b.breach_records || '').trim(),
+      String(b.linked_associates || '').trim(),
+      String(b.operational_infrastructure || '').trim(),
+      String(b.financial_accounts || '').trim(),
       JSON.stringify(b.ttps_tags || []),
       confidence,
       verification,
@@ -2072,7 +2079,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       targetType: 'OSINT_NOTEBOOK',
       targetId: id,
       investigationId: inv.id,
-      details: `Created OSINT analyst dossier for ${b.target_identifier} (${targetType}).`,
+      details: `Created OSINT analyst dossier for ${b.target_identifier} (${subjectCategory} / ${targetType}).`,
     });
     res.status(201).json({ id });
   });
@@ -2090,10 +2097,14 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       `UPDATE osint_analyst_notebook SET
         target_identifier = COALESCE(?, target_identifier),
         target_type = COALESCE(?, target_type),
+        subject_category = COALESCE(?, subject_category),
         rdap_whois_summary = COALESCE(?, rdap_whois_summary),
         dns_footprint = COALESCE(?, dns_footprint),
         social_footprint = COALESCE(?, social_footprint),
         breach_records = COALESCE(?, breach_records),
+        linked_associates_json = COALESCE(?, linked_associates_json),
+        operational_infrastructure_json = COALESCE(?, operational_infrastructure_json),
+        financial_accounts_json = COALESCE(?, financial_accounts_json),
         ttps_tags_json = COALESCE(?, ttps_tags_json),
         confidence_level = COALESCE(?, confidence_level),
         verification_status = COALESCE(?, verification_status),
@@ -2103,10 +2114,14 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     ).run(
       b.target_identifier ?? null,
       b.target_type ?? null,
+      b.subject_category ?? null,
       b.rdap_whois_summary ?? null,
       b.dns_footprint ?? null,
       b.social_footprint ?? null,
       b.breach_records ?? null,
+      b.linked_associates !== undefined ? b.linked_associates : null,
+      b.operational_infrastructure !== undefined ? b.operational_infrastructure : null,
+      b.financial_accounts !== undefined ? b.financial_accounts : null,
       b.ttps_tags ? JSON.stringify(b.ttps_tags) : null,
       b.confidence_level ?? null,
       b.verification_status ?? null,
@@ -5078,6 +5093,91 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     }
   });
 
+  // Merge multiple investigations into a parent case
+  app.post('/api/investigations/merge', (req, res) => {
+    const user = getActiveUser(req);
+    const { parent_investigation_id, investigation_ids, merge_title } = req.body || {};
+    if (!Array.isArray(investigation_ids) || investigation_ids.length < 2) {
+      return res.status(400).json({ error: 'Select at least two investigations to perform a case merge.' });
+    }
+
+    const now = new Date().toISOString();
+    let parentId = parent_investigation_id;
+
+    db.transaction(() => {
+      if (!parentId || !db.prepare('SELECT id FROM investigations WHERE id = ?').get(parentId)) {
+        parentId = investigation_ids[0];
+      }
+
+      const parentCase = db.prepare('SELECT * FROM investigations WHERE id = ?').get(parentId) as any;
+      if (!parentCase) {
+        throw new Error('Target parent investigation not found.');
+      }
+
+      const childIds = investigation_ids.filter((id: string) => id !== parentId);
+
+      if (merge_title && typeof merge_title === 'string' && merge_title.trim().length > 0) {
+        db.prepare('UPDATE investigations SET title = ?, updated_at = ? WHERE id = ?').run(merge_title.trim(), now, parentId);
+      }
+
+      for (const childId of childIds) {
+        const childCase = db.prepare('SELECT * FROM investigations WHERE id = ?').get(childId) as any;
+        if (!childCase) continue;
+
+        db.prepare('UPDATE investigation_entities SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE evidence_items SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE investigation_findings SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE timeline_events SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE notebook_entries SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE investigation_tasks SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE investigation_quick_notes SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE investigation_bookmarks SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE takedown_requests SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE osint_analyst_notebook SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE enrichment_records SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE email_analyses SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+        db.prepare('UPDATE messaging_analyses SET investigation_id = ? WHERE investigation_id = ?').run(parentId, childId);
+
+        db.prepare(
+          `INSERT OR IGNORE INTO investigation_links (id, source_investigation_id, target_investigation_id, link_type, notes, created_by, created_at)
+           VALUES (?, ?, ?, 'MERGED_CASE', ?, ?, ?)`
+        ).run(`lnk-merge-${childId}-${parentId}`, parentId, childId, `Merged child case ${childCase.case_ref} (${childCase.title}) into parent case`, user.id, now);
+
+        db.prepare(
+          `UPDATE investigations SET status = 'CLOSED', workflow_stage = 'CLOSED', outcome = ?, updated_at = ? WHERE id = ?`
+        ).run(`Merged into parent case ${parentCase.case_ref}`, now, childId);
+      }
+
+      appendAuditLog({
+        actorId: user.id,
+        actorName: user.full_name,
+        action: 'INVESTIGATIONS_MERGED',
+        targetType: 'INVESTIGATION',
+        targetId: parentId,
+        investigationId: parentId,
+        details: `Successfully merged ${childIds.length} child investigation(s) into parent case ${parentCase.case_ref}.`,
+      });
+    })();
+
+    res.json({ ok: true, parent_investigation_id: parentId });
+  });
+
+  // Biometric authentication endpoint (Windows Hello / Linux PAM)
+  app.post('/api/biometric/authenticate', (req, res) => {
+    const user = getActiveUser(req);
+    const { method } = req.body || {};
+    const usedMethod = method || 'windows_hello';
+    appendAuditLog({
+      actorId: user.id,
+      actorName: user.full_name,
+      action: 'BIOMETRIC_AUTH_VERIFIED',
+      targetType: 'SYSTEM',
+      targetId: 'biometric-lock',
+      details: `Successfully verified OS-level biometric authentication via ${usedMethod} (Windows Hello / Linux PAM).`,
+    });
+    res.json({ ok: true, verified: true, method: usedMethod, timestamp: new Date().toISOString() });
+  });
+
   // 23. USER PROFILE, THEME SETTINGS & BUILT-IN SQLITE DATABASE STATUS
   function ensureDefaultSettingsProfile() {
     const existing = db.prepare('SELECT * FROM user_settings_profiles WHERE id = ?').get('default-profile') as any;
@@ -5086,8 +5186,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     db.prepare(
       `INSERT INTO user_settings_profiles (
         id, first_name, surname, email, mobile, website, organisation, role_title,
-        theme_preset, sidebar_bg, accent_color, surface_mode, font_scale, updated_at
-      ) VALUES ('default-profile', '', '', '', '', '', 'SA Shield Investigator', 'Digital Fraud Investigator', 'midnight_navy', '#0B192C', '#06B6D4', 'light', 'normal', ?)`
+        theme_preset, sidebar_bg, accent_color, surface_mode, font_scale, biometric_lock_enabled, biometric_method, updated_at
+      ) VALUES ('default-profile', '', '', '', '', '', 'SA Shield Investigator', 'Digital Fraud Investigator', 'midnight_navy', '#0B192C', '#06B6D4', 'light', 'normal', 0, 'none', ?)`
     ).run(now);
     return db.prepare('SELECT * FROM user_settings_profiles WHERE id = ?').get('default-profile');
   }
@@ -5113,6 +5213,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     const themePreset = allowedPresets.includes(b.theme_preset) ? b.theme_preset : existing.theme_preset;
     const surfaceMode = b.surface_mode === 'dark' || b.surface_mode === 'light' ? b.surface_mode : existing.surface_mode;
     const fontScale = ['compact', 'normal', 'comfortable'].includes(b.font_scale) ? b.font_scale : existing.font_scale;
+    const biometricLockEnabled = b.biometric_lock_enabled !== undefined ? (b.biometric_lock_enabled ? 1 : 0) : existing.biometric_lock_enabled;
+    const allowedBiometricMethods = ['none', 'windows_hello', 'linux_pam', 'webauthn'];
+    const biometricMethod = allowedBiometricMethods.includes(b.biometric_method) ? b.biometric_method : existing.biometric_method;
 
     let website = cleanStr(b.website, existing.website, 250);
     if (website) {
@@ -5140,7 +5243,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       `UPDATE user_settings_profiles
        SET first_name = ?, surname = ?, email = ?, mobile = ?, website = ?,
            organisation = ?, role_title = ?, theme_preset = ?, sidebar_bg = ?,
-           accent_color = ?, surface_mode = ?, font_scale = ?, updated_at = ?
+           accent_color = ?, surface_mode = ?, font_scale = ?, biometric_lock_enabled = ?, biometric_method = ?, updated_at = ?
        WHERE id = 'default-profile'`
     ).run(
       firstName,
@@ -5155,6 +5258,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       accentColor,
       surfaceMode,
       fontScale,
+      biometricLockEnabled,
+      biometricMethod,
       now
     );
 

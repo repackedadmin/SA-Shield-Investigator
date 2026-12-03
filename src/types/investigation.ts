@@ -855,6 +855,8 @@ export interface UserSettingsProfile {
   accent_color: string;
   surface_mode: 'light' | 'dark';
   font_scale: 'compact' | 'normal' | 'comfortable';
+  biometric_lock_enabled: number;
+  biometric_method: string;
   updated_at: string;
 }
 

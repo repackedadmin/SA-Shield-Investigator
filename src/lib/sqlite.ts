@@ -123,4 +123,20 @@ export const sqliteService = {
     }
     return { id };
   },
+
+  /**
+   * Recurring backup utility that triggers a dump/backup of the SQLite database every hour (3600000 ms).
+   */
+  startHourlyBackupUtility(onBackupComplete?: (res: any) => void) {
+    const ONE_HOUR_MS = 60 * 60 * 1000;
+    const timerId = setInterval(async () => {
+      try {
+        const res = await apiFetch<any>('/api/admin/backup', { method: 'POST' });
+        if (onBackupComplete) onBackupComplete(res);
+      } catch (err) {
+        console.error('Hourly SQLite recurring backup failed:', err);
+      }
+    }, ONE_HOUR_MS);
+    return () => clearInterval(timerId);
+  },
 };

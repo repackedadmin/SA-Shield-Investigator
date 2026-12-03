@@ -11,6 +11,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { apiDownload, apiFetch } from '../lib/api';
 import { ExportJob, Investigation, InvestigatorUser, RedactionProfile } from '../types/investigation';
+import { BatchExportWizard } from './BatchExportWizard';
 
 interface Props {
   investigations: Investigation[];
@@ -34,7 +35,7 @@ const WIZARD_STEPS = [
 ];
 
 export function ReportExportWizard({ investigations, initialInvestigationId, activeUser, refreshKey, onGlobalRefresh }: Props) {
-  const [viewMode, setViewMode] = useState<'wizard' | 'jobs' | 'verify'>('wizard');
+  const [viewMode, setViewMode] = useState<'wizard' | 'jobs' | 'verify' | 'batch'>('wizard');
   const [step, setStep] = useState(1);
 
   const [profiles, setProfiles] = useState<RedactionProfile[]>([]);
@@ -228,6 +229,7 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {[
             { id: 'wizard', label: '10-Step Export Wizard' },
+            { id: 'batch', label: 'Batch Export Dossier' },
             { id: 'jobs', label: `Approvals & Disclosures (${jobs.length})` },
             { id: 'verify', label: 'Package Integrity Verifier' },
           ].map((m) => (
@@ -263,6 +265,15 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
           <span>{feedback}</span>
           <button onClick={() => setFeedback(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
+      )}
+
+      {/* BATCH EXPORT DOSSIER MODE */}
+      {viewMode === 'batch' && (
+        <BatchExportWizard
+          investigations={investigations}
+          activeUser={activeUser}
+          onGlobalRefresh={onGlobalRefresh}
+        />
       )}
 
       {/* MODE 1: 10-STEP GUIDED EXPORT WIZARD */}

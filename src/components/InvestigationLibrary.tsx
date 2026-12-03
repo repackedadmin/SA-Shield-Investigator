@@ -11,6 +11,7 @@ import {
   FileText,
   Filter,
   FolderOpen,
+  GitBranch,
   LayoutGrid,
   Link2,
   List,
@@ -145,6 +146,12 @@ export function InvestigationLibrary({
   const [sapsBlurPii, setSapsBlurPii] = useState(false);
   const [sapsProfiles, setSapsProfiles] = useState<{ id: string; name: string; redaction_mode?: string }[]>([]);
   const [sapsExporting, setSapsExporting] = useState(false);
+
+  // Merge Cases Modal State
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [parentInvestigationId, setParentInvestigationId] = useState('');
+  const [mergeTitle, setMergeTitle] = useState('');
+  const [merging, setMerging] = useState(false);
 
   // Recent Searches State (persisted in localStorage)
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -1925,6 +1932,21 @@ export function InvestigationLibrary({
               </button>
             </div>
 
+            {selectedIds.size >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setParentInvestigationId(Array.from(selectedIds)[0]);
+                  setMergeTitle('');
+                  setShowMergeModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium whitespace-nowrap cursor-pointer"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                Merge Cases ({selectedIds.size})
+              </button>
+            )}
+
             {/* Bulk Tagging (Add / Remove Labels) */}
             <div className="inline-flex items-center gap-1 bg-slate-900 border border-slate-700 rounded p-0.5">
               <Tag className="w-3.5 h-3.5 text-cyan-400 ml-1.5 shrink-0" />
@@ -2137,6 +2159,102 @@ export function InvestigationLibrary({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Merge Investigations Modal */}
+      {showMergeModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-cyan-700" />
+                Merge {selectedIds.size} Investigations into Parent Case
+              </h3>
+              <button
+                onClick={() => setShowMergeModal(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setMerging(true);
+                try {
+                  await apiFetch('/api/investigations/merge', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      parent_investigation_id: parentInvestigationId,
+                      investigation_ids: Array.from(selectedIds),
+                      merge_title: mergeTitle,
+                    }),
+                  });
+                  setShowMergeModal(false);
+                  clearSelection();
+                  setBanner(`Successfully merged ${selectedIds.size} investigations into parent case.`);
+                  onGlobalRefresh();
+                } catch (err: any) {
+                  setBanner(err.message || 'Failed to merge investigations.');
+                } finally {
+                  setMerging(false);
+                }
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Target Parent Case</label>
+                <select
+                  value={parentInvestigationId}
+                  onChange={(e) => setParentInvestigationId(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900 font-mono text-xs"
+                >
+                  {Array.from(selectedIds).map((id) => {
+                    const inv = investigations.find((i) => i.id === id);
+                    return (
+                      <option key={id} value={id}>
+                        {inv?.case_ref} — {inv?.title}
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  All entities, evidence items, findings, timeline events, and notes from the other selected cases will be migrated to this parent case.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Updated Parent Title (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="Leave blank to keep parent title, or enter consolidated title"
+                  value={mergeTitle}
+                  onChange={(e) => setMergeTitle(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={merging}
+                  onClick={() => setShowMergeModal(false)}
+                  className="px-3.5 py-1.5 border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={merging}
+                  className="px-4 py-1.5 font-semibold text-white bg-[#0B192C] hover:bg-[#13294B] rounded-md disabled:opacity-50 cursor-pointer"
+                >
+                  {merging ? 'Merging Cases...' : 'Confirm & Merge Cases'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -1,0 +1,45 @@
+name: Build SA Shield Investigator Desktop Binaries
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-desktop:
+    name: Build Windows & Linux Binaries
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build Web Frontend & Desktop Server Bundle
+        run: npm run desktop:prepare
+
+      - name: Build Windows Executable & Linux AppImage / Deb via Electron Builder
+        run: npx electron-builder --win --linux AppImage deb --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sa-shield-desktop-binaries
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+            release/*.zip
+            release/blockmap*.yml

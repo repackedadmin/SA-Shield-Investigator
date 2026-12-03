@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { apiFetch } from '../lib/api';
 import { DashboardMetrics, Investigation, InvestigatorUser } from '../types/investigation';
 import { CommandCentreKanbanBoard } from './CommandCentreKanbanBoard';
+import { GlobalThreatFeed } from './GlobalThreatFeed';
 
 interface Props {
   metrics: DashboardMetrics | null;
@@ -202,6 +203,9 @@ export function CommandCentre({
           ))}
         </div>
       </section>
+
+      {/* Global Threat Feed & Open IOC Intelligence */}
+      <GlobalThreatFeed />
 
       {/* Primary Investigation Progress Kanban Board */}
       {viewMode === 'kanban' && (

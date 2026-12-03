@@ -7,6 +7,7 @@ import {
   Info,
   LayoutDashboard,
   Link2,
+  Network,
   Scale,
   Settings,
   ShieldCheck,
@@ -16,6 +17,7 @@ import {
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { GlobalHeaderSearch, GlobalSearchNavContext } from './components/GlobalHeaderSearch';
 import { InvestigationLibrary } from './components/InvestigationLibrary';
+import { DatabaseStatus } from './components/DatabaseStatus';
 import { NotificationToastStack } from './components/NotificationToastStack';
 import { RecordingBlurHeaderButton, ScreenBlurBoxesOverlay } from './components/RecordingBlurControls';
 import { SAFlagStripe, SAShieldBanner, SAShieldLogo } from './components/SAShieldLogo';
@@ -34,7 +36,8 @@ const InvestigationWorkspace = lazy(() => import('./components/InvestigationWork
 const MappingWorkspace = lazy(() => import('./components/MappingWorkspace').then((m) => ({ default: m.MappingWorkspace })));
 const OsintConsoleView = lazy(() => import('./components/OsintConsoleView').then((m) => ({ default: m.OsintConsoleView })));
 const ReportExportWizard = lazy(() => import('./components/ReportExportWizard').then((m) => ({ default: m.ReportExportWizard })));
-const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+import { SettingsView } from './components/SettingsView';
+const OsintSpiderNetworkView = lazy(() => import('./components/OsintSpiderNetworkView').then((m) => ({ default: m.OsintSpiderNetworkView })));
 const TakedownCentre = lazy(() => import('./components/TakedownCentre').then((m) => ({ default: m.TakedownCentre })));
 
 function ModuleLoadingFallback() {
@@ -54,6 +57,7 @@ type NavView =
   | 'workspace'
   | 'dashboard'
   | 'map'
+  | 'spider'
   | 'correlations'
   | 'osint'
   | 'takedowns'
@@ -87,6 +91,7 @@ function parseLocation(): ParsedRoute {
   }
   if (pathname.startsWith('/command-centre')) return { view: 'dashboard', caseRef: null };
   if (pathname.startsWith('/map')) return { view: 'map', caseRef: null };
+  if (pathname.startsWith('/spider')) return { view: 'spider', caseRef: null };
   if (pathname.startsWith('/correlations')) return { view: 'correlations', caseRef: null };
   if (pathname.startsWith('/osint')) return { view: 'osint', caseRef: null };
   if (pathname.startsWith('/takedowns')) return { view: 'takedowns', caseRef: null };
@@ -120,6 +125,8 @@ function pathForView(
       return '/command-centre';
     case 'map':
       return '/map';
+    case 'spider':
+      return '/spider';
     case 'correlations':
       return '/correlations';
     case 'osint':
@@ -321,6 +328,7 @@ function AppShell() {
 
   const navItems: { id: NavView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'library', label: 'Investigations', icon: FolderOpen },
+    { id: 'spider', label: 'Investigations Spider Network', icon: Network },
     { id: 'dashboard', label: 'Command Centre', icon: LayoutDashboard },
     { id: 'map', label: 'Visual Mapping Engine', icon: GitBranch },
     { id: 'correlations', label: 'Correlation Centre', icon: Link2 },
@@ -338,6 +346,7 @@ function AppShell() {
     workspace: activeCaseIdentifier ? `Workspace / ${activeCaseIdentifier}` : 'Investigation Workspace',
     dashboard: 'Command Centre',
     map: activeCase ? `Visual Mapping Engine / ${activeCase.case_ref}` : 'Visual Mapping Engine',
+    spider: 'OSINT Analyst Spider Network & Dossier Workspace',
     correlations: 'Cross-Case Correlation Centre',
     osint: 'OSINT Console (Parrot Sec OS Desktop Tools)',
     takedowns: 'Takedown & Abuse Reporting Centre',
@@ -662,6 +671,18 @@ function AppShell() {
                 </div>
               ))}
 
+            {view === 'spider' && (
+              <OsintSpiderNetworkView
+                investigations={investigations}
+                activeInvestigationId={activeCase?.id || null}
+                onSelectInvestigation={(id) => {
+                  const inv = investigations.find((i) => i.id === id);
+                  if (inv) setSelectedInvestigationId(inv.id);
+                }}
+                onGlobalRefresh={handleGlobalRefresh}
+              />
+            )}
+
             {view === 'correlations' && (
               <CorrelationCentre
                 refreshKey={refreshKey}
@@ -796,6 +817,7 @@ function AppShell() {
         )}
       </div>
       <ScreenBlurBoxesOverlay />
+      <DatabaseStatus />
       <NotificationToastStack />
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Plus, Shield, Trash2, Edit3, Check, X, Terminal, Globe, Tag } from 'lucide-react';
+import { BookOpen, Plus, Shield, Trash2, Edit3, Check, X, Terminal, Globe, Tag, Users, Building2, Wallet } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { ConfidenceLevel, VerificationStatus } from '../types/investigation';
 
@@ -8,11 +8,15 @@ export interface OsintNotebookEntry {
   investigation_id: string;
   target_identifier: string;
   target_type: 'DOMAIN' | 'IP_ADDRESS' | 'EMAIL' | 'TELEPHONE' | 'USERNAME' | 'WALLET' | 'SOCIAL' | 'OTHER';
+  subject_category: 'INDIVIDUAL' | 'BUSINESS_CORPORATION' | 'ORGANISED_CRIME_SYNDICATE' | 'STATE_SPONSORED_GROUP' | 'CRYPTO_ENTITY' | 'OTHER';
   rdap_whois_summary: string;
   dns_footprint: string;
   social_footprint: string;
   breach_records: string;
   ttps_tags: string[];
+  linked_associates_json?: string;
+  operational_infrastructure_json?: string;
+  financial_accounts_json?: string;
   confidence_level: ConfidenceLevel;
   verification_status: VerificationStatus;
   analyst_hypothesis: string;
@@ -32,10 +36,14 @@ interface Props {
 export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, onNotify }: Props) {
   const [targetIdentifier, setTargetIdentifier] = useState('');
   const [targetType, setTargetType] = useState<OsintNotebookEntry['target_type']>('DOMAIN');
+  const [subjectCategory, setSubjectCategory] = useState<OsintNotebookEntry['subject_category']>('INDIVIDUAL');
   const [rdapSummary, setRdapSummary] = useState('');
   const [dnsFootprint, setDnsFootprint] = useState('');
   const [socialFootprint, setSocialFootprint] = useState('');
   const [breachRecords, setBreachRecords] = useState('');
+  const [linkedAssociates, setLinkedAssociates] = useState('');
+  const [operationalInfra, setOperationalInfra] = useState('');
+  const [financialAccounts, setFinancialAccounts] = useState('');
   const [ttpsInput, setTtpsInput] = useState('phishing-kit, credential-harvesting');
   const [confidence, setConfidence] = useState<ConfidenceLevel>('MEDIUM');
   const [verification, setVerification] = useState<VerificationStatus>('SUSPECTED');
@@ -57,10 +65,14 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
         body: JSON.stringify({
           target_identifier: targetIdentifier.trim(),
           target_type: targetType,
+          subject_category: subjectCategory,
           rdap_whois_summary: rdapSummary.trim(),
           dns_footprint: dnsFootprint.trim(),
           social_footprint: socialFootprint.trim(),
           breach_records: breachRecords.trim(),
+          linked_associates: linkedAssociates.trim(),
+          operational_infrastructure: operationalInfra.trim(),
+          financial_accounts: financialAccounts.trim(),
           ttps_tags: ttps,
           confidence_level: confidence,
           verification_status: verification,
@@ -72,8 +84,11 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
       setDnsFootprint('');
       setSocialFootprint('');
       setBreachRecords('');
+      setLinkedAssociates('');
+      setOperationalInfra('');
+      setFinancialAccounts('');
       setHypothesis('');
-      onNotify('Created OSINT analyst dossier entry.');
+      onNotify('Created OSINT analyst dossier entry for individual/business/syndicate.');
       onRefresh();
     } catch (err: any) {
       onNotify(err.message || 'Failed to create OSINT dossier.');
@@ -111,14 +126,32 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-cyan-700" />
-            <h3 className="text-sm font-semibold text-slate-900">New OSINT Analyst Dossier & Target Notebook</h3>
+            <h3 className="text-sm font-semibold text-slate-900">
+              OSINT Analyst Dossier — Investigating Individuals, Businesses &amp; Syndicates
+            </h3>
           </div>
           <span className="text-[11px] text-slate-500 font-mono">
-            Parrot SEC OSINT Console integration ready
+            Parrot SEC OSINT Console &amp; Relationship Linking
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Subject Category</label>
+            <select
+              value={subjectCategory}
+              onChange={(e) => setSubjectCategory(e.target.value as OsintNotebookEntry['subject_category'])}
+              className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-medium"
+            >
+              <option value="INDIVIDUAL">Individual Target</option>
+              <option value="BUSINESS_CORPORATION">Business / Corporation / Shell Co</option>
+              <option value="ORGANISED_CRIME_SYNDICATE">Organised Crime Syndicate</option>
+              <option value="STATE_SPONSORED_GROUP">State-Sponsored / APT Group</option>
+              <option value="CRYPTO_ENTITY">Crypto Wallet / Exchange Node</option>
+              <option value="OTHER">Other Subject Entity</option>
+            </select>
+          </div>
+
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Target Type</label>
             <select
@@ -136,36 +169,59 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
               <option value="OTHER">Other Indicator</option>
             </select>
           </div>
-          <div className="md:col-span-2">
+
+          <div>
             <label className="block font-semibold text-slate-700 mb-1">Target Identifier *</label>
             <input
               required
               value={targetIdentifier}
               onChange={(e) => setTargetIdentifier(e.target.value)}
-              placeholder="e.g. secure-bank-login-portal.co.za or 196.25.18.201..."
+              placeholder="e.g. John Doe / Apex Trading (Pty) Ltd / Syndicate X..."
               className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* Linking & Syndicate Associates */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">RDAP / WHOIS Summary</label>
+            <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+              <Users className="w-3.5 h-3.5 text-cyan-700" />
+              Linked Associates / Co-Conspirators
+            </label>
             <textarea
               rows={2}
-              value={rdapSummary}
-              onChange={(e) => setRdapSummary(e.target.value)}
-              placeholder="Registrar, creation date, registrant privacy proxy, nameservers..."
+              value={linkedAssociates}
+              onChange={(e) => setLinkedAssociates(e.target.value)}
+              placeholder="Known associates, directors, aliases, co-conspirators..."
               className="w-full px-3 py-1.5 border border-slate-300 rounded"
             />
           </div>
+
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">DNS Footprint (Amass / theHarvester)</label>
+            <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+              <Globe className="w-3.5 h-3.5 text-cyan-700" />
+              Operational Infrastructure
+            </label>
             <textarea
               rows={2}
-              value={dnsFootprint}
-              onChange={(e) => setDnsFootprint(e.target.value)}
-              placeholder="A records, MX records, TXT SPF/DMARC records, discovered subdomains..."
+              value={operationalInfra}
+              onChange={(e) => setOperationalInfra(e.target.value)}
+              placeholder="Servers, proxy nodes, phishing kits, registrar accounts..."
+              className="w-full px-3 py-1.5 border border-slate-300 rounded"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+              <Wallet className="w-3.5 h-3.5 text-cyan-700" />
+              Financial Accounts &amp; Wallets
+            </label>
+            <textarea
+              rows={2}
+              value={financialAccounts}
+              onChange={(e) => setFinancialAccounts(e.target.value)}
+              placeholder="Bank accounts, crypto deposit addresses, merchant gateways..."
               className="w-full px-3 py-1.5 border border-slate-300 rounded"
             />
           </div>
@@ -173,22 +229,45 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Social Footprint (Sherlock / Maigret / GHunt)</label>
+            <label className="block font-semibold text-slate-700 mb-1">RDAP / WHOIS &amp; Corporate Registration</label>
             <textarea
               rows={2}
-              value={socialFootprint}
-              onChange={(e) => setSocialFootprint(e.target.value)}
-              placeholder="Linked social profiles, avatar matches, associated email addresses..."
+              value={rdapSummary}
+              onChange={(e) => setRdapSummary(e.target.value)}
+              placeholder="Registrar, CIPC registration records, directors, physical address..."
               className="w-full px-3 py-1.5 border border-slate-300 rounded"
             />
           </div>
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Breach & Exposure Records (Holehe / OSINT)</label>
+            <label className="block font-semibold text-slate-700 mb-1">DNS &amp; Digital Footprint (Amass / theHarvester)</label>
+            <textarea
+              rows={2}
+              value={dnsFootprint}
+              onChange={(e) => setDnsFootprint(e.target.value)}
+              placeholder="Domains, subdomains, hosting ASN, email security records..."
+              className="w-full px-3 py-1.5 border border-slate-300 rounded"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Social Footprint &amp; OSINT (Sherlock / Maigret)</label>
+            <textarea
+              rows={2}
+              value={socialFootprint}
+              onChange={(e) => setSocialFootprint(e.target.value)}
+              placeholder="Profiles across platforms, avatars, linked emails, GHunt results..."
+              className="w-full px-3 py-1.5 border border-slate-300 rounded"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Breach &amp; Leak Records (Holehe)</label>
             <textarea
               rows={2}
               value={breachRecords}
-              onChange={(e) => setBreachRecords(e.target.value)}
-              placeholder="Associated data leaks, registered services, historical credentials..."
+              onChange={(e) => breachRecords !== undefined && setBreachRecords(e.target.value)}
+              placeholder="Credential leaks, breached services, exposed databases..."
               className="w-full px-3 py-1.5 border border-slate-300 rounded"
             />
           </div>
@@ -200,7 +279,7 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
             <input
               value={ttpsInput}
               onChange={(e) => setTtpsInput(e.target.value)}
-              placeholder="phishing-kit, credential-harvesting..."
+              placeholder="phishing-kit, corporate-impersonation..."
               className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
             />
           </div>
@@ -242,12 +321,12 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
         </div>
 
         <div>
-          <label className="block font-semibold text-slate-700 mb-1">Analyst Hypothesis / Attribution Assessment</label>
+          <label className="block font-semibold text-slate-700 mb-1">Analyst Hypothesis / Syndicate Attribution Assessment</label>
           <textarea
             rows={2}
             value={hypothesis}
             onChange={(e) => setHypothesis(e.target.value)}
-            placeholder="Analytical deduction regarding threat actor attribution, infrastructure staging, or campaign linkage..."
+            placeholder="Analytical deduction regarding individual role, corporate shell structure, or organised syndicate operations..."
             className="w-full px-3 py-1.5 border border-slate-300 rounded"
           />
         </div>
@@ -256,11 +335,11 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
       {/* Existing Entries */}
       <div className="space-y-4">
         <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
-          Investigation OSINT Analyst Notebook Dossiers ({entries.length})
+          Investigation OSINT Analyst Dossiers ({entries.length})
         </h3>
         {entries.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-slate-500">
-            No OSINT dossiers recorded for this investigation yet. Populate target details above or import results from the OSINT Console.
+            No OSINT dossiers recorded for this investigation yet. Populate subject details above or import results from the OSINT Console.
           </div>
         ) : (
           entries.map((ent) => {
@@ -270,6 +349,9 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 font-mono text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded">
+                        {ent.subject_category || 'INDIVIDUAL'}
+                      </span>
                       <span className="px-2 py-0.5 font-mono text-[10px] font-semibold bg-cyan-50 text-cyan-800 border border-cyan-200 rounded">
                         {ent.target_type}
                       </span>
@@ -308,16 +390,43 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+                  {ent.linked_associates_json && ent.linked_associates_json !== '' && (
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
+                      <div className="font-semibold text-slate-700 mb-0.5 flex items-center gap-1">
+                        <Users className="w-3 h-3 text-cyan-700" /> Linked Associates
+                      </div>
+                      <div className="text-slate-600 whitespace-pre-wrap">{ent.linked_associates_json}</div>
+                    </div>
+                  )}
+                  {ent.operational_infrastructure_json && ent.operational_infrastructure_json !== '' && (
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
+                      <div className="font-semibold text-slate-700 mb-0.5 flex items-center gap-1">
+                        <Globe className="w-3 h-3 text-cyan-700" /> Operational Infra
+                      </div>
+                      <div className="text-slate-600 whitespace-pre-wrap font-mono">{ent.operational_infrastructure_json}</div>
+                    </div>
+                  )}
+                  {ent.financial_accounts_json && ent.financial_accounts_json !== '' && (
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
+                      <div className="font-semibold text-slate-700 mb-0.5 flex items-center gap-1">
+                        <Wallet className="w-3 h-3 text-cyan-700" /> Financial &amp; Wallets
+                      </div>
+                      <div className="text-slate-600 whitespace-pre-wrap font-mono">{ent.financial_accounts_json}</div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
                   {ent.rdap_whois_summary && (
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
-                      <div className="font-semibold text-slate-700 mb-0.5">RDAP / WHOIS Summary</div>
+                      <div className="font-semibold text-slate-700 mb-0.5">RDAP / Corporate Records</div>
                       <div className="text-slate-600 whitespace-pre-wrap">{ent.rdap_whois_summary}</div>
                     </div>
                   )}
                   {ent.dns_footprint && (
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
-                      <div className="font-semibold text-slate-700 mb-0.5">DNS Footprint</div>
+                      <div className="font-semibold text-slate-700 mb-0.5">DNS &amp; Digital Footprint</div>
                       <div className="text-slate-600 whitespace-pre-wrap font-mono">{ent.dns_footprint}</div>
                     </div>
                   )}
@@ -329,7 +438,7 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
                   )}
                   {ent.breach_records && (
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
-                      <div className="font-semibold text-slate-700 mb-0.5">Breach & Exposure Records</div>
+                      <div className="font-semibold text-slate-700 mb-0.5">Breach &amp; Leak Records</div>
                       <div className="text-slate-600 whitespace-pre-wrap">{ent.breach_records}</div>
                     </div>
                   )}
@@ -347,7 +456,7 @@ export function OsintAnalystNotebookTab({ investigationId, entries, onRefresh, o
                 )}
 
                 <div className="p-3 bg-cyan-50/60 border border-cyan-100 rounded">
-                  <div className="font-semibold text-cyan-950 mb-0.5">Analyst Hypothesis</div>
+                  <div className="font-semibold text-cyan-950 mb-0.5">Analyst Hypothesis / Attribution</div>
                   {isEditing ? (
                     <div className="space-y-2 mt-1">
                       <textarea

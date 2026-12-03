@@ -813,6 +813,24 @@ export function runMigrations() {
         CREATE INDEX IF NOT EXISTS idx_osint_notebook_inv ON osint_analyst_notebook(investigation_id, updated_at DESC);
       `,
     },
+    {
+      version: 12,
+      name: '012_osint_analyst_notebook_syndicates',
+      sql: `
+        ALTER TABLE osint_analyst_notebook ADD COLUMN subject_category TEXT NOT NULL DEFAULT 'INDIVIDUAL';
+        ALTER TABLE osint_analyst_notebook ADD COLUMN linked_associates_json TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE osint_analyst_notebook ADD COLUMN operational_infrastructure_json TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE osint_analyst_notebook ADD COLUMN financial_accounts_json TEXT NOT NULL DEFAULT '[]';
+      `,
+    },
+    {
+      version: 13,
+      name: '013_user_settings_biometric_lock',
+      sql: `
+        ALTER TABLE user_settings_profiles ADD COLUMN biometric_lock_enabled INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE user_settings_profiles ADD COLUMN biometric_method TEXT NOT NULL DEFAULT 'none';
+      `,
+    },
   ];
 
   const insertMigration = db.prepare(

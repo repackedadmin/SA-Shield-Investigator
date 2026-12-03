@@ -233,7 +233,7 @@ export function SettingsView() {
                 type="text"
                 value={form.first_name}
                 onChange={(e) => updateField('first_name', e.target.value)}
-                placeholder="e.g. Thabo"
+                placeholder="First name"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900"
               />
             </div>
@@ -244,7 +244,7 @@ export function SettingsView() {
                 type="text"
                 value={form.surname}
                 onChange={(e) => updateField('surname', e.target.value)}
-                placeholder="e.g. Mokoena"
+                placeholder="Surname"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900"
               />
             </div>
@@ -572,6 +572,73 @@ export function SettingsView() {
               </div>
             </>
           )}
+
+          {/* SECTION 4: BIOMETRIC DATABASE SECURITY (WINDOWS HELLO / LINUX PAM) */}
+          <div className="pt-6 border-t border-slate-200 space-y-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-xs font-semibold text-slate-900">
+                Biometric Database Security &amp; Screen Lock (Windows Hello / Linux PAM)
+              </h3>
+            </div>
+            <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <div className="font-semibold text-slate-900">Enable OS Biometric Lock</div>
+                  <div className="text-slate-600 mt-0.5">
+                    Require Windows Hello (Windows 10/11) or Linux PAM fingerprint/facial recognition to unlock local SQLite database access.
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.biometric_lock_enabled)}
+                    onChange={(e) => updateField('biometric_lock_enabled', e.target.checked ? 1 : 0)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Supported Biometric Provider</label>
+                  <select
+                    value={form.biometric_method || 'windows_hello'}
+                    onChange={(e) => updateField('biometric_method', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900"
+                  >
+                    <option value="windows_hello">Windows Hello (PIN / Fingerprint / Facial Recognition)</option>
+                    <option value="linux_pam">Linux PAM (Polkit / FIDO2 / Fingerprint Daemon)</option>
+                    <option value="webauthn">Cross-Platform WebAuthn / FIDO2 Security Key</option>
+                    <option value="none">Disabled</option>
+                  </select>
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await apiFetch<{ ok: boolean; method: string }>('/api/biometric/authenticate', {
+                          method: 'POST',
+                          body: JSON.stringify({ method: form.biometric_method }),
+                        });
+                        if (res.ok) {
+                          setNotice({ kind: 'success', text: `Biometric verification successful via ${form.biometric_method}!` });
+                        }
+                      } catch (err: any) {
+                        setNotice({ kind: 'error', text: err.message || 'Biometric authentication failed.' });
+                      }
+                    }}
+                    className="w-full px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md transition-colors cursor-pointer"
+                  >
+                    Test Biometric Sensor Prompt
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
 
           {/* Standalone Desktop Runtime & Cross-Platform Windows / Linux Packaging */}
           <div className="pt-4 border-t border-slate-200 space-y-3">
