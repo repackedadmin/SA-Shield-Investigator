@@ -12,6 +12,40 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var NativeWS = window.WebSocket;
+        if (!NativeWS) return;
+        function SafeWebSocket(url, protocols) {
+          var isViteHmr =
+            protocols === 'vite-hmr' ||
+            (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1) ||
+            (typeof url === 'string' && url.indexOf('vite') !== -1);
+          if (isViteHmr) {
+            return {
+              url: String(url || ''),
+              readyState: 1,
+              protocol: 'vite-hmr',
+              send: function () {},
+              close: function () {},
+              addEventListener: function (type, cb) {
+                if (type === 'open' && typeof cb === 'function') {
+                  setTimeout(function () { cb({ type: 'open' }); }, 0);
+                }
+              },
+              removeEventListener: function () {},
+            };
+          }
+          return protocols !== undefined ? new NativeWS(url, protocols) : new NativeWS(url);
+        }
+        SafeWebSocket.prototype = NativeWS.prototype;
+        SafeWebSocket.CONNECTING = NativeWS.CONNECTING;
+        SafeWebSocket.OPEN = NativeWS.OPEN;
+        SafeWebSocket.CLOSING = NativeWS.CLOSING;
+        SafeWebSocket.CLOSED = NativeWS.CLOSED;
+        window.WebSocket = SafeWebSocket;
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
     <div id="root"></div>

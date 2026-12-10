@@ -29,6 +29,7 @@ export interface ExportContext {
   recipientName: string;
   recipientCategory: string;
   disclosurePurpose: string;
+  templateName?: string;
   generatedAt: string;
   investigatorName: string;
   reviewerName: string | null;
@@ -678,6 +679,10 @@ export function generateLawEnforcementReportPdf(ctx: ExportContext, orientation:
   const inv = clean.investigation;
   const yRef = { y: 20 };
 
+  const isSaps205SubpoenaTemplate = Boolean(
+    clean.templateName && /205|subpoena/i.test(clean.templateName)
+  );
+
   // 1. SA Shield Branded Cover Page
   doc.setFillColor(15, 41, 66);
   doc.rect(0, 0, doc.internal.pageSize.getWidth(), 48, 'F');
@@ -687,7 +692,13 @@ export function generateLawEnforcementReportPdf(ctx: ExportContext, orientation:
   doc.text('SA SHIELD INVESTIGATOR', 16, 20);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'normal');
-  doc.text('DIGITAL FRAUD EVIDENCE REFERRAL & TECHNICAL DOSSIER', 16, 29);
+  doc.text(
+    isSaps205SubpoenaTemplate
+      ? 'SAPS SECTION 205 CPA SUBPOENA APPLICATION — TECHNICAL SUPPORT SCHEDULE'
+      : 'DIGITAL FRAUD EVIDENCE REFERRAL & TECHNICAL DOSSIER',
+    16,
+    29
+  );
   doc.setFontSize(9);
   doc.text(`Case Reference: ${inv.case_ref}   |   Export Reference: ${clean.exportRef}   |   Classification: ${inv.confidentiality}`, 16, 40);
 
@@ -700,6 +711,36 @@ export function generateLawEnforcementReportPdf(ctx: ExportContext, orientation:
   const discLines = doc.splitTextToSize(disclaimer, doc.internal.pageSize.getWidth() - 32);
   doc.text(discLines, 16, yRef.y);
   yRef.y += discLines.length * 4.8 + 8;
+
+  if (isSaps205SubpoenaTemplate) {
+    const bankEntities = clean.entities.filter((e) => e.entity_type === 'bank_account' || e.entity_type === 'financial_transaction');
+    const telcoEntities = clean.entities.filter((e) => e.entity_type === 'telephone_number' || e.entity_type === 'whatsapp_account' || e.entity_type === 'sms_message');
+    const infraEntities = clean.entities.filter((e) => ['domain', 'ip_address', 'hosting_provider', 'registrar', 'email_address'].includes(e.entity_type));
+    addWrappedPdfSection(
+      doc,
+      yRef,
+      'SECTION 205 CRIMINAL PROCEDURE ACT 51 OF 1977 — SUBPOENA APPLICATION TECHNICAL ANNEXURE (CONFIGURABLE REFERENCE)',
+      [
+        `Template Applied: ${clean.templateName}`,
+        `Statutory Reference (Not Legal Advice): Section 205 CPA read with Section 15 of the Electronic Communications and Transactions Act (ECTA), Section 29/38 FICA (Bank KYC & Statement Production), and Section 39 RICA (MSISDN Subscriber & CDR Production).`,
+        `SAPS CAS Reference: ${inv.saps_cas_number || 'Pending CAS Allocation'} | Investigating Officer: ${inv.investigating_officer || 'To be completed by SAPS IO'}`,
+        `Recorded Disclosure / Subpoena Purpose: ${clean.disclosurePurpose}`,
+        `--- SCHEDULE A: FINANCIAL / BANK RESPONDENT RECORDS SOUGHT (FICA KYC, 90-DAY LEDGER, ATM/IP LOGS) (${bankEntities.length}) ---`,
+        ...(bankEntities.length > 0
+          ? bankEntities.map((b) => `• [${b.label}] Indicator: ${b.value} (${b.verification_status}) — Request FICA ID, beneficial owner, account opening IP, 90-day statement, onward EFT beneficiaries.`)
+          : ['• No local bank account indicators selected in current scope.']),
+        `--- SCHEDULE B: TELECOMMUNICATIONS / MNO RESPONDENT RECORDS SOUGHT (RICA SUBSCRIBER, IMEI, CELL-ID) (${telcoEntities.length}) ---`,
+        ...(telcoEntities.length > 0
+          ? telcoEntities.map((t) => `• [${t.label}] MSISDN/Handle: ${t.value} (${t.verification_status}) — Request RICA registration, ID number, SIM swap history, IMEI binding, tower Cell-ID logs.`)
+          : ['• No MSISDN or telecom indicators selected in current scope.']),
+        `--- SCHEDULE C: HOSTING / REGISTRAR / EMAIL INFRASTRUCTURE CORROBORATION (${infraEntities.length}) ---`,
+        ...(infraEntities.length > 0
+          ? infraEntities.map((i) => `• [${i.entity_type}] ${i.label}: ${i.value} (${i.verification_status})`)
+          : ['• No infrastructure indicators selected in current scope.']),
+        `Obtainability Boundary Marker: Public OSINT (T0/T1) ends at the provider boundary; compulsory production of the above records requires an authorised SAPS Investigating Officer and Magistrate subpoena under Section 205 CPA.`,
+      ]
+    );
+  }
 
   const allegations = clean.findings.filter((f) => f.classification === 'ALLEGATION');
   const verifiedObs = clean.findings.filter((f) => f.classification === 'VERIFIED_OBSERVATION');
@@ -1319,6 +1360,7 @@ export function buildExportContextFromDb(params: {
   recipientName: string;
   recipientCategory: string;
   disclosurePurpose: string;
+  templateName?: string;
   redactionProfileId: string;
   investigatorName: string;
   reviewerName: string | null;
@@ -1372,6 +1414,7 @@ export function buildExportContextFromDb(params: {
     recipientName: params.recipientName,
     recipientCategory: params.recipientCategory,
     disclosurePurpose: params.disclosurePurpose,
+    templateName: params.templateName,
     generatedAt: new Date().toISOString(),
     investigatorName: params.investigatorName,
     reviewerName: params.reviewerName,

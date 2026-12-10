@@ -90,9 +90,59 @@ html[data-sa-surface="dark"] textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* React Flow crisp institutional overrides */
+/* React Flow crisp institutional overrides & smooth cluster/entrance transitions */
 .react-flow__node {
   font-family: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .react-flow__node:not(.dragging) {
+    transition:
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .sa-node-enter {
+    animation: saNodeEntrance 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--sa-stagger-delay, 0ms);
+  }
+
+  .sa-cluster-morph {
+    animation: saClusterMorph 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .react-flow__edge-path {
+    transition:
+      stroke 200ms ease,
+      stroke-width 200ms ease,
+      opacity 200ms ease;
+  }
+}
+
+@keyframes saNodeEntrance {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes saClusterMorph {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .react-flow__attribution {

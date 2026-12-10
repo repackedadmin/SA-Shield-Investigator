@@ -831,6 +831,127 @@ export function runMigrations() {
         ALTER TABLE user_settings_profiles ADD COLUMN biometric_method TEXT NOT NULL DEFAULT 'none';
       `,
     },
+    {
+      version: 14,
+      name: '014_forensic_chain_obtainability_kb_parser_patterns',
+      sql: `
+        CREATE TABLE IF NOT EXISTS chain_artifacts (
+          id TEXT PRIMARY KEY,
+          investigation_id TEXT NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
+          artifact_type TEXT NOT NULL CHECK(artifact_type IN (
+            'FakeInvoicePDF',
+            'BankAccountDetail',
+            'SenderEmail',
+            'WhatsAppNumber',
+            'LinkedURL',
+            'DomainRegistration',
+            'HostingRecord',
+            'Screenshot',
+            'VictimStatement'
+          )),
+          hop_order INTEGER NOT NULL DEFAULT 1,
+          hop_stage TEXT NOT NULL DEFAULT 'FIRST_CONTACT',
+          title TEXT NOT NULL,
+          raw_input TEXT NOT NULL DEFAULT '',
+          source_tag TEXT NOT NULL DEFAULT 'Victim Intake',
+          sha256_hash TEXT NOT NULL,
+          extracted_json TEXT NOT NULL DEFAULT '{}',
+          event_timestamp TEXT NOT NULL,
+          created_by TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_chain_artifacts_inv ON chain_artifacts(investigation_id, hop_order ASC);
+
+        CREATE TABLE IF NOT EXISTS obtainability_nodes (
+          id TEXT PRIMARY KEY,
+          investigation_id TEXT NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
+          hop_order INTEGER NOT NULL DEFAULT 1,
+          tier TEXT NOT NULL CHECK(tier IN ('T0', 'T1', 'T2', 'T3', 'T4')),
+          entity_type TEXT NOT NULL,
+          entity_label TEXT NOT NULL,
+          entity_value TEXT NOT NULL,
+          artifact_id TEXT REFERENCES chain_artifacts(id) ON DELETE SET NULL,
+          artifact_sha256 TEXT NOT NULL DEFAULT '',
+          legal_basis TEXT NOT NULL,
+          provider_name TEXT NOT NULL,
+          provider_contact TEXT NOT NULL,
+          turnaround TEXT NOT NULL,
+          response_format TEXT NOT NULL,
+          is_stop_boundary INTEGER NOT NULL DEFAULT 0,
+          required_instrument TEXT NOT NULL DEFAULT '',
+          funded_investigator_adds TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_obtainability_inv ON obtainability_nodes(investigation_id, hop_order ASC);
+
+        CREATE TABLE IF NOT EXISTS sa_provider_kb (
+          id TEXT PRIMARY KEY,
+          provider_name TEXT NOT NULL,
+          category TEXT NOT NULL CHECK(category IN ('BANK', 'ISP', 'HOSTING', 'REGISTRAR', 'TELCO', 'EMAIL_MESSAGING')),
+          jurisdiction TEXT NOT NULL DEFAULT 'ZA',
+          releases_on_request TEXT NOT NULL DEFAULT '',
+          releases_on_subpoena TEXT NOT NULL DEFAULT '',
+          releases_nothing_without TEXT NOT NULL DEFAULT '',
+          instrument TEXT NOT NULL DEFAULT '',
+          turnaround TEXT NOT NULL DEFAULT '',
+          response_format TEXT NOT NULL DEFAULT '',
+          retention_period TEXT NOT NULL DEFAULT '',
+          contact_details TEXT NOT NULL DEFAULT '',
+          known_refusals TEXT NOT NULL DEFAULT '',
+          cross_border_doj_note TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS doj_routing_drafts (
+          id TEXT PRIMARY KEY,
+          investigation_id TEXT REFERENCES investigations(id) ON DELETE SET NULL,
+          provider_id TEXT REFERENCES sa_provider_kb(id) ON DELETE SET NULL,
+          provider_name TEXT NOT NULL,
+          subject_identifier TEXT NOT NULL,
+          jurisdiction TEXT NOT NULL,
+          records_sought TEXT NOT NULL,
+          routing_path TEXT NOT NULL,
+          sa_turnaround TEXT NOT NULL,
+          answer_format TEXT NOT NULL,
+          draft_text TEXT NOT NULL,
+          created_by TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS parser_test_runs (
+          id TEXT PRIMARY KEY,
+          run_name TEXT NOT NULL,
+          corpus_size INTEGER NOT NULL DEFAULT 0,
+          revelare_dump_count INTEGER NOT NULL DEFAULT 0,
+          true_positives INTEGER NOT NULL DEFAULT 0,
+          misses_count INTEGER NOT NULL DEFAULT 0,
+          mislabels_count INTEGER NOT NULL DEFAULT 0,
+          format_failures_count INTEGER NOT NULL DEFAULT 0,
+          false_positives_count INTEGER NOT NULL DEFAULT 0,
+          findings_json TEXT NOT NULL DEFAULT '[]',
+          written_report TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS cross_jurisdiction_patterns (
+          id TEXT PRIMARY KEY,
+          pattern_code TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          jurisdiction_tag TEXT NOT NULL,
+          contact_channel TEXT NOT NULL,
+          payment_rail TEXT NOT NULL,
+          infrastructure TEXT NOT NULL,
+          victim_demographic TEXT NOT NULL,
+          legal_lever TEXT NOT NULL,
+          bottleneck TEXT NOT NULL,
+          evidence_stop_point TEXT NOT NULL,
+          linked_obtainability_tier TEXT NOT NULL DEFAULT 'T3',
+          linked_stop_instrument TEXT NOT NULL DEFAULT 'Section 205 CPA Subpoena',
+          updated_at TEXT NOT NULL
+        );
+      `,
+    },
   ];
 
   const insertMigration = db.prepare(

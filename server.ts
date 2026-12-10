@@ -62,6 +62,7 @@ import {
   shouldRevealSensitive,
 } from './server/security';
 import { seedDatabaseIfEmpty } from './server/seed';
+import { correlateIndicatorsWithThreatFeeds, registerForensicModuleRoutes } from './server/forensicModules';
 
 runMigrations();
 seedDatabaseIfEmpty();
@@ -4272,6 +4273,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       recipientName: job.recipient_name,
       recipientCategory: job.recipient_category,
       disclosurePurpose: job.disclosure_purpose,
+      templateName: job.template_name,
       redactionProfileId: job.redaction_profile_id,
       investigatorName: creator?.full_name || user.full_name,
       reviewerName: reviewer?.full_name || null,
@@ -5375,8 +5377,15 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         )
         .get(id);
 
-      const extracted = extractOsintIndicatorsFromOutput(`${result.stdout}\n${result.stderr}`);
-      res.status(201).json({ run: savedRun, extracted });
+      const extracted = extractOsintIndicatorsFromOutput(`${result.stdout}\n${result.stderr}\n${result.sanitizedTarget}`);
+      const threatIntel = correlateIndicatorsWithThreatFeeds({
+        target: result.sanitizedTarget,
+        domains: extracted.domains,
+        ips: extracted.ips,
+        urls: extracted.urls,
+        rawText: `${result.stdout}\n${result.stderr}`,
+      });
+      res.status(201).json({ run: savedRun, extracted, threatIntel });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'OSINT execution failed validation.' });
     }
@@ -5459,6 +5468,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     res.status(201).json({ evidence_id: evId, evidence_ref: evRef, sha256_hash: sha256 });
   });
 
+  // 25. FORENSIC CHAIN RECORDER, OBTAINABILITY BOUNDARY MAPPER, PROVIDER KB, PARSER HARNESS & CROSS-JURISDICTION LIBRARY
+  registerForensicModuleRoutes(app, getActiveUser);
+
   // Structured JSON error handler for /api routes (e.g. Multer/JSON parse errors)
   app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('[API Error]', err);
@@ -5469,9 +5481,58 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   // Mount Vite in dev or static dist in prod / standalone desktop
   const isProd = options.isProd ?? (process.env.NODE_ENV === 'production' || process.env.SA_SHIELD_DESKTOP === '1');
   if (!isProd) {
+    process.env.DISABLE_HMR = 'true';
+    app.get('/@vite/client', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(`
+const sheetsMap = new Map();
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    decline() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url) {
+  return url;
+}
+`);
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

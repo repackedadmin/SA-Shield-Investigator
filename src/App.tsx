@@ -37,6 +37,7 @@ const MappingWorkspace = lazy(() => import('./components/MappingWorkspace').then
 const OsintConsoleView = lazy(() => import('./components/OsintConsoleView').then((m) => ({ default: m.OsintConsoleView })));
 const ReportExportWizard = lazy(() => import('./components/ReportExportWizard').then((m) => ({ default: m.ReportExportWizard })));
 import { SettingsView } from './components/SettingsView';
+import { ForensicChainStudioView } from './components/ForensicChainStudioView';
 const OsintSpiderNetworkView = lazy(() => import('./components/OsintSpiderNetworkView').then((m) => ({ default: m.OsintSpiderNetworkView })));
 const TakedownCentre = lazy(() => import('./components/TakedownCentre').then((m) => ({ default: m.TakedownCentre })));
 
@@ -55,6 +56,7 @@ function ModuleLoadingFallback() {
 type NavView =
   | 'library'
   | 'workspace'
+  | 'forensic_chain'
   | 'dashboard'
   | 'map'
   | 'spider'
@@ -90,6 +92,7 @@ function parseLocation(): ParsedRoute {
     return { view: 'library', caseRef: null };
   }
   if (pathname.startsWith('/command-centre')) return { view: 'dashboard', caseRef: null };
+  if (pathname.startsWith('/forensic-chain')) return { view: 'forensic_chain', caseRef: null };
   if (pathname.startsWith('/map')) return { view: 'map', caseRef: null };
   if (pathname.startsWith('/spider')) return { view: 'spider', caseRef: null };
   if (pathname.startsWith('/correlations')) return { view: 'correlations', caseRef: null };
@@ -123,6 +126,8 @@ function pathForView(
     }
     case 'dashboard':
       return '/command-centre';
+    case 'forensic_chain':
+      return '/forensic-chain';
     case 'map':
       return '/map';
     case 'spider':
@@ -328,6 +333,7 @@ function AppShell() {
 
   const navItems: { id: NavView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'library', label: 'Investigations', icon: FolderOpen },
+    { id: 'forensic_chain', label: 'Chain & Obtainability', icon: ShieldCheck },
     { id: 'spider', label: 'Investigations Spider Network', icon: Network },
     { id: 'dashboard', label: 'Command Centre', icon: LayoutDashboard },
     { id: 'map', label: 'Visual Mapping Engine', icon: GitBranch },
@@ -344,6 +350,7 @@ function AppShell() {
   const viewTitles: Record<NavView, string> = {
     library: 'Investigation Library',
     workspace: activeCaseIdentifier ? `Workspace / ${activeCaseIdentifier}` : 'Investigation Workspace',
+    forensic_chain: 'Victim-Side Chain Recorder, Obtainability Boundary Mapper, Provider KB & Parser Harness',
     dashboard: 'Command Centre',
     map: activeCase ? `Visual Mapping Engine / ${activeCase.case_ref}` : 'Visual Mapping Engine',
     spider: 'OSINT Analyst Spider Network & Dossier Workspace',
@@ -670,6 +677,18 @@ function AppShell() {
                   </button>
                 </div>
               ))}
+
+            {view === 'forensic_chain' && (
+              <ForensicChainStudioView
+                investigations={investigations}
+                activeInvestigationId={activeCase?.id || null}
+                onSelectInvestigation={(id) => {
+                  const inv = investigations.find((i) => i.id === id);
+                  if (inv) setSelectedInvestigationId(inv.id);
+                }}
+                onGlobalRefresh={handleGlobalRefresh}
+              />
+            )}
 
             {view === 'spider' && (
               <OsintSpiderNetworkView

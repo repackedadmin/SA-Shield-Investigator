@@ -53,6 +53,10 @@ export function WorkspaceExportCentre({
   const [includeRelated, setIncludeRelated] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [customNotes, setCustomNotes] = useState(
+    'Executive Investigator Note: Victim-side artifact intake and passive OSINT correlation confirm coordinated lure infrastructure routing funds to domestic commercial bank mule accounts. Recommend immediate Section 205 CPA subpoena execution for FICA & RICA attribution.'
+  );
+  const [graphDpi, setGraphDpi] = useState<number>(300);
 
   const activePreset =
     INVESTIGATION_EXPORT_CATALOG.find((p) => p.id === selectedPresetId) || INVESTIGATION_EXPORT_CATALOG[0];
@@ -72,6 +76,38 @@ export function WorkspaceExportCentre({
         ? 'Bank / Exchange Fraud Risk Desk'
         : 'Authorised Case Recipient'
     );
+  }
+
+  async function handleOneClickExecSummary() {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        export_ref: string;
+        package_sha256: string;
+        downloadUrl: string;
+        filename: string;
+      }>('/api/exports/executive-case-summary-pdf', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: investigation.id,
+          custom_investigator_notes: customNotes,
+          redaction_profile_id: redactionProfileId,
+          graph_layout_mode: 'CLUSTER_SWIMLANES',
+          graph_dpi: graphDpi,
+          recipient_name: recipientName,
+        }),
+      });
+      onNotify(
+        `Exported One-Click Executive Case Summary PDF (${res.export_ref} · ${graphDpi} DPI Graph · SHA-256: ${res.package_sha256.slice(0, 16)}...).`
+      );
+      onRefresh();
+      await apiDownload(res.downloadUrl, res.filename);
+    } catch (err: any) {
+      onNotify(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handlePreview() {
@@ -190,6 +226,46 @@ export function WorkspaceExportCentre({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* One-Click Executive Case Summary Export with Custom Notes & High-Res Relationship Graph */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              One-Click Executive Case Summary Report (Custom Investigator Notes + High-Resolution Entity Relationship Graph)
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Generates an executive PDF briefing with your custom analytical notes on Page 1 and a {graphDpi} DPI 4-cluster landscape entity relationship graph on Page 2.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={graphDpi}
+              onChange={(e) => setGraphDpi(Number(e.target.value))}
+              className="px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono text-xs"
+            >
+              <option value={300}>300 DPI Vector Graph</option>
+              <option value={600}>600 DPI Archival Graph</option>
+            </select>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleOneClickExecSummary}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-semibold text-white bg-[#0F2942] hover:bg-[#17395A] rounded-md cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {busy ? 'Generating...' : 'One-Click Executive Summary PDF'}
+            </button>
+          </div>
+        </div>
+        <textarea
+          rows={2}
+          value={customNotes}
+          onChange={(e) => setCustomNotes(e.target.value)}
+          placeholder="Custom investigator notes to embed in the Executive Case Summary and High-Resolution Entity Relationship Graph..."
+          className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-slate-900"
+        />
       </div>
 
       {/* 15 Investigation-Specific Export Types */}

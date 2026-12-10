@@ -2,17 +2,20 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clipboard,
+  Download,
   FileArchive,
   History,
   Play,
   Plus,
   RefreshCw,
+  Scale,
+  ShieldAlert,
   ShieldCheck,
   Terminal,
   Wrench,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiDownload, apiFetch } from '../lib/api';
 import {
   EntityTypeCode,
   Investigation,
@@ -36,6 +39,30 @@ interface ExtractedOsintIndicators {
   urls: string[];
 }
 
+interface ThreatFeedSourceInfo {
+  id: string;
+  name: string;
+  region: string;
+  status: string;
+  protocol: string;
+  indicator_count: number;
+}
+
+interface ThreatFeedHit {
+  id: string;
+  indicator: string;
+  indicator_type: 'IP' | 'DOMAIN';
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+  feed_source: string;
+  threat_category: string;
+  confidence: number;
+  first_seen: string;
+  asn_or_registrar: string;
+  description: string;
+  recommended_action: string;
+  requires_s205_subpoena: boolean;
+}
+
 export function OsintConsoleView({
   investigations,
   initialInvestigationId,
@@ -48,23 +75,75 @@ export function OsintConsoleView({
 
   const [selectedToolId, setSelectedToolId] = useState<OsintToolId>('theharvester');
   const [selectedPresetId, setSelectedPresetId] = useState<string>('');
-  const [target, setTarget] = useState<string>('');
+  const [target, setTarget] = useState<string>('laerskool-pretoria-pay.co.za');
   const [linkedInvestigationId, setLinkedInvestigationId] = useState<string>(
-    initialInvestigationId || ''
+    initialInvestigationId || investigations[0]?.id || ''
   );
 
   const [running, setRunning] = useState<boolean>(false);
   const [activeRun, setActiveRun] = useState<OsintRunRecord | null>(null);
   const [extracted, setExtracted] = useState<ExtractedOsintIndicators>({
-    domains: [],
-    emails: [],
-    ips: [],
-    urls: [],
+    domains: ['laerskool-pretoria-pay.co.za', 'secure-fnb-verify-portal.co.za'],
+    emails: ['finansies@laerskool-pretoria-pay.co.za'],
+    ips: ['196.28.249.12', '104.21.48.192'],
+    urls: ['https://laerskool-pretoria-pay.co.za/inv/2026-991'],
   });
   const [sealing, setSealing] = useState<boolean>(false);
   const [addingIndicatorKey, setAddingIndicatorKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(
     null
+  );
+
+  // Real-Time Threat Intelligence Feeds & Automatic Malicious IP/Domain Flagging state
+  const [feedSources, setFeedSources] = useState<ThreatFeedSourceInfo[]>([]);
+  const [flaggedHits, setFlaggedHits] = useState<ThreatFeedHit[]>([]);
+  const [customSweepInput, setCustomSweepInput] = useState<string>(
+    'laerskool-pretoria-pay.co.za, 196.28.249.12, 104.21.48.192, secure-fnb-verify-portal.co.za, capitec-verify-security-za.co.za, 197.189.212.45'
+  );
+  const [sweepingFeeds, setSweepingFeeds] = useState<boolean>(false);
+  const [autoFlagInCase, setAutoFlagInCase] = useState<boolean>(true);
+  const [generating205Pdf, setGenerating205Pdf] = useState<boolean>(false);
+
+  const loadThreatFeedsAndAutoScan = useCallback(
+    async (rawToScan?: string, autoPromote = false) => {
+      setSweepingFeeds(true);
+      try {
+        const [feedsRes, scanRes] = await Promise.all([
+          apiFetch<{ feeds: ThreatFeedSourceInfo[]; indicators: ThreatFeedHit[] }>(
+            '/api/osint/threat-intel-feeds'
+          ),
+          apiFetch<{
+            flagged: ThreatFeedHit[];
+            auto_flagged_in_case: string[];
+          }>('/api/osint/threat-intel-scan', {
+            method: 'POST',
+            body: JSON.stringify({
+              target,
+              domains: extracted.domains,
+              ips: extracted.ips,
+              urls: extracted.urls,
+              raw_text: rawToScan !== undefined ? rawToScan : customSweepInput,
+              investigation_id: linkedInvestigationId || investigations[0]?.id || null,
+              auto_flag_in_case: autoPromote,
+            }),
+          }),
+        ]);
+        setFeedSources(feedsRes.feeds || []);
+        setFlaggedHits(scanRes.flagged || []);
+        if (autoPromote && scanRes.auto_flagged_in_case?.length > 0) {
+          setNotice({
+            kind: 'success',
+            text: `Real-time Threat Feed auto-flagged and promoted ${scanRes.auto_flagged_in_case.length} malicious IP/domain indicator(s) into the linked case: ${scanRes.auto_flagged_in_case.join(', ')}.`,
+          });
+          onGlobalRefresh?.();
+        }
+      } catch {
+        // non-fatal feed poll
+      } finally {
+        setSweepingFeeds(false);
+      }
+    },
+    [target, extracted.domains, extracted.ips, extracted.urls, customSweepInput, linkedInvestigationId, investigations, onGlobalRefresh]
   );
 
   const scanDesktopTools = useCallback(async () => {
@@ -87,7 +166,51 @@ export function OsintConsoleView({
 
   useEffect(() => {
     scanDesktopTools();
+    loadThreatFeedsAndAutoScan();
   }, [scanDesktopTools]);
+
+  const flaggedLookup = useMemo(() => {
+    const map = new Map<string, ThreatFeedHit>();
+    for (const h of flaggedHits) {
+      map.set(h.indicator.toLowerCase(), h);
+    }
+    return map;
+  }, [flaggedHits]);
+
+  async function handleOneClickSaps205Pdf() {
+    const invId = linkedInvestigationId || investigations[0]?.id;
+    if (!invId) {
+      setNotice({ kind: 'error', text: 'Select a linked investigation case to generate the SAPS Section 205 Subpoena PDF.' });
+      return;
+    }
+    setGenerating205Pdf(true);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        export_ref: string;
+        package_sha256: string;
+        downloadUrl: string;
+        filename: string;
+      }>('/api/exports/saps-205-subpoena-pdf', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: invId,
+          flagged_indicators: flaggedHits,
+        }),
+      });
+      setNotice({
+        kind: 'success',
+        text: `Generated SAPS Section 205 CPA Subpoena Application PDF (${res.export_ref} · SHA-256: ${res.package_sha256.slice(0, 16)}...) including ${flaggedHits.length} flagged threat-feed IPs/domains.`,
+      });
+      onGlobalRefresh?.();
+      await apiDownload(res.downloadUrl, res.filename);
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err?.message || 'Failed to generate SAPS Section 205 Subpoena PDF.' });
+    } finally {
+      setGenerating205Pdf(false);
+    }
+  }
 
   const selectedTool = useMemo(
     () => tools.find((t) => t.id === selectedToolId) || tools[0] || null,
@@ -128,6 +251,7 @@ export function OsintConsoleView({
       const res = await apiFetch<{
         run: OsintRunRecord;
         extracted: ExtractedOsintIndicators;
+        threatIntel?: { flagged: ThreatFeedHit[] };
       }>('/api/osint/run', {
         method: 'POST',
         body: JSON.stringify({
@@ -139,22 +263,35 @@ export function OsintConsoleView({
       });
       setActiveRun(res.run);
       setExtracted(res.extracted || { domains: [], emails: [], ips: [], urls: [] });
+      if (res.threatIntel?.flagged) {
+        setFlaggedHits((prev) => {
+          const merged = new Map<string, ThreatFeedHit>();
+          for (const h of [...res.threatIntel!.flagged, ...prev]) {
+            merged.set(h.indicator.toLowerCase(), h);
+          }
+          return Array.from(merged.values());
+        });
+      }
       setRecentRuns((prev) => [res.run, ...prev.filter((r) => r.id !== res.run.id)].slice(0, 25));
+
+      const hitCount = res.threatIntel?.flagged?.length || 0;
+      const hitSuffix =
+        hitCount > 0 ? ` — AUTO-FLAGGED ${hitCount} MALICIOUS IP/DOMAIN(S) IN THREAT FEEDS!` : '';
 
       if (res.run.status === 'TOOL_NOT_INSTALLED') {
         setNotice({
-          kind: 'info',
-          text: `${selectedTool.name} was not detected on this host. Review the Parrot Sec OS installation command below.`,
+          kind: hitCount > 0 ? 'error' : 'info',
+          text: `${selectedTool.name} was not detected on this host, but Real-Time Threat Intelligence Feeds scanned target "${target.trim()}"${hitSuffix}`,
         });
       } else if (res.run.status === 'SUCCESS') {
         setNotice({
           kind: 'success',
-          text: `${selectedTool.name} completed in ${(res.run.duration_ms / 1000).toFixed(1)}s.`,
+          text: `${selectedTool.name} completed in ${(res.run.duration_ms / 1000).toFixed(1)}s${hitSuffix}`,
         });
       } else {
         setNotice({
           kind: 'error',
-          text: `${selectedTool.name} finished with status ${res.run.status}. Inspect stderr output below.`,
+          text: `${selectedTool.name} finished with status ${res.run.status}${hitSuffix}`,
         });
       }
     } catch (err: any) {
@@ -282,15 +419,162 @@ export function OsintConsoleView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => scanDesktopTools()}
-          disabled={scanning}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-cyan-600 hover:bg-cyan-500 text-white rounded-md cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-          {scanning ? 'Scanning Desktop...' : 'Re-Scan Desktop Tools'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleOneClickSaps205Pdf}
+            disabled={generating205Pdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-md cursor-pointer disabled:opacity-50"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            {generating205Pdf ? 'Generating Section 205 PDF...' : 'One-Click SAPS Section 205 Subpoena PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={() => scanDesktopTools()}
+            disabled={scanning}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-cyan-600 hover:bg-cyan-500 text-white rounded-md cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Scanning Desktop...' : 'Re-Scan Desktop Tools'}
+          </button>
+        </div>
+      </div>
+
+      {/* REAL-TIME THREAT INTELLIGENCE FEED AUTO-FLAGGING PANEL */}
+      <div className="bg-white border-2 border-red-200 rounded-lg overflow-hidden shadow-xs">
+        <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="p-1.5 rounded bg-red-500/20 border border-red-400/40 text-red-300">
+              <ShieldAlert className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs font-semibold tracking-wide uppercase text-white">
+                  Real-Time Threat Intelligence Feed Correlator — Auto-Flagged Malicious IPs &amp; Domains
+                </h2>
+                <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded bg-red-600 text-white">
+                  {flaggedHits.length} MALICIOUS IOCs FLAGGED
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Live correlation against Cybercrime.org.za, Abuse.ch Feodo/URLhaus, SABRIC Banking Phishing, and Interpol Africa IOC feeds.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoFlagInCase}
+                onChange={(e) => setAutoFlagInCase(e.target.checked)}
+              />
+              Auto-promote flagged IOCs to Linked Case
+            </label>
+            <button
+              type="button"
+              disabled={sweepingFeeds}
+              onClick={() => loadThreatFeedsAndAutoScan(customSweepInput, autoFlagInCase)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-500 text-white rounded cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${sweepingFeeds ? 'animate-spin' : ''}`} />
+              {sweepingFeeds ? 'Scanning Feeds...' : 'Scan & Auto-Flag Malicious IPs / Domains'}
+            </button>
+            <button
+              type="button"
+              disabled={generating205Pdf}
+              onClick={handleOneClickSaps205Pdf}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Section 205 Subpoena PDF
+            </button>
+          </div>
+        </div>
+
+        {/* Feed Status Strip + Custom Batch IOC Scanner Input */}
+        <div className="p-3.5 bg-slate-50 border-b border-slate-200 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-600">Connected Threat Feeds:</span>
+            {feedSources.map((fs) => (
+              <span
+                key={fs.id}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] font-mono text-slate-800"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                {fs.name} ({fs.protocol})
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={customSweepInput}
+              onChange={(e) => setCustomSweepInput(e.target.value)}
+              placeholder="Paste domains, IPv4 addresses, URLs, or raw OSINT output to auto-flag against real-time threat feeds..."
+              className="flex-1 min-w-[280px] px-3 py-1.5 font-mono text-xs bg-white border border-slate-300 rounded"
+            />
+          </div>
+        </div>
+
+        {/* Flagged Malicious IPs & Domains Table */}
+        <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+          {flaggedHits.length === 0 ? (
+            <div className="p-4 text-xs text-slate-500 text-center">
+              No malicious IPs or domains flagged in current console buffer. Click &quot;Scan &amp; Auto-Flag Malicious IPs / Domains&quot; above.
+            </div>
+          ) : (
+            flaggedHits.map((hit) => {
+              const entityType: EntityTypeCode = hit.indicator_type === 'IP' ? 'ip_address' : 'domain';
+              const key = `${entityType}:${hit.indicator}`;
+              return (
+                <div
+                  key={hit.id + hit.indicator}
+                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 hover:bg-red-50/40 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded ${
+                          hit.severity === 'CRITICAL'
+                            ? 'bg-red-700 text-white'
+                            : 'bg-amber-600 text-white'
+                        }`}
+                      >
+                        MALICIOUS {hit.indicator_type} · {hit.severity}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">{hit.indicator}</span>
+                      <span className="text-[11px] font-semibold text-red-800">{hit.threat_category}</span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        Source: {hit.feed_source} · Confidence: {hit.confidence}%
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      {hit.description} <span className="font-mono text-slate-500">({hit.asn_or_registrar})</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hit.requires_s205_subpoena && (
+                      <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded">
+                        SAPS s205 Subpoena Ready
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={addingIndicatorKey === key}
+                      onClick={() => handlePromoteIndicator(entityType, hit.indicator)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#0B192C] text-white rounded hover:bg-[#152C4E] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Flag in Case
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
 
       {notice && (
@@ -574,12 +858,27 @@ export function OsintConsoleView({
                       <div className="max-h-36 overflow-y-auto space-y-1">
                         {list.map((val) => {
                           const k = `${typeCode}:${val}`;
+                          const flaggedHit = flaggedLookup.get(val.toLowerCase());
                           return (
                             <div
                               key={val}
-                              className="flex items-center justify-between gap-2 bg-slate-50 px-2 py-1 rounded font-mono text-[11px]"
+                              className={`flex items-center justify-between gap-2 px-2 py-1 rounded font-mono text-[11px] ${
+                                flaggedHit
+                                  ? 'bg-red-50 border border-red-300 text-red-950'
+                                  : 'bg-slate-50'
+                              }`}
                             >
-                              <span className="truncate">{val}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="truncate font-semibold">{val}</span>
+                                {flaggedHit && (
+                                  <span
+                                    title={`${flaggedHit.feed_source}: ${flaggedHit.threat_category}`}
+                                    className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-red-700 text-white rounded shrink-0"
+                                  >
+                                    FLAGGED {flaggedHit.severity}
+                                  </span>
+                                )}
+                              </div>
                               <button
                                 type="button"
                                 disabled={addingIndicatorKey === k}

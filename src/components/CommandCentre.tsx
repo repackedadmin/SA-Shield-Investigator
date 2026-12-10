@@ -1,8 +1,9 @@
-import { AlertTriangle, ArrowUpRight, FolderPlus, GitBranch, Columns3, List, Search, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CalendarClock, Download, FolderPlus, GitBranch, Columns3, List, Search, ShieldAlert } from 'lucide-react';
 import React, { useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiDownload, apiFetch } from '../lib/api';
 import { DashboardMetrics, Investigation, InvestigatorUser } from '../types/investigation';
 import { CommandCentreKanbanBoard } from './CommandCentreKanbanBoard';
+import { CommandCentreThreatTimeline30d } from './CommandCentreThreatTimeline30d';
 import { GlobalThreatFeed } from './GlobalThreatFeed';
 
 interface Props {
@@ -30,11 +31,12 @@ export function CommandCentre({
   onRefresh,
   onNavigate,
 }: Props) {
-  const [viewMode, setViewMode] = useState<'kanban' | 'register'>('kanban');
+  const [viewMode, setViewMode] = useState<'kanban' | 'timeline30d' | 'register'>('kanban');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [exportingExecCaseId, setExportingExecCaseId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: '',
@@ -61,6 +63,33 @@ export function CommandCentre({
       (inv.saps_cas_number || '').toLowerCase().includes(q);
     return matchesStatus && matchesQ;
   });
+
+  async function handleOneClickExecExport(inv: Investigation) {
+    setExportingExecCaseId(inv.id);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        export_ref: string;
+        downloadUrl: string;
+        filename: string;
+      }>('/api/exports/executive-case-summary-pdf', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: inv.id,
+          custom_investigator_notes: `Executive Command Centre Briefing Note for ${inv.case_ref} (${inv.title}): Verified loss ${formatZar(inv.verified_loss_zar)}. High-resolution 300 DPI entity relationship graph attached on Page 2.`,
+          graph_layout_mode: 'CLUSTER_SWIMLANES',
+          graph_dpi: 300,
+        }),
+      });
+      await onRefresh();
+      await apiDownload(res.downloadUrl, res.filename);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setExportingExecCaseId(null);
+    }
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -124,7 +153,7 @@ export function CommandCentre({
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Operational Command Centre</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Database-derived operational statistics and investigation stage pipeline scoped strictly to your active clearance ({activeUser?.clearance_level ?? 'STANDARD'}).
+            Database-derived operational statistics, 30-day chronological threat campaign &amp; malware wave timeline, and investigation pipeline scoped to your clearance ({activeUser?.clearance_level ?? 'STANDARD'}).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -132,7 +161,7 @@ export function CommandCentre({
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'kanban'
                   ? 'bg-[#0B192C] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -143,8 +172,20 @@ export function CommandCentre({
             </button>
             <button
               type="button"
+              onClick={() => setViewMode('timeline30d')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'timeline30d'
+                  ? 'bg-[#0B192C] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              30-Day Threat Timeline
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('register')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'register'
                   ? 'bg-[#0B192C] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -204,8 +245,15 @@ export function CommandCentre({
         </div>
       </section>
 
-      {/* Global Threat Feed & Open IOC Intelligence */}
-      <GlobalThreatFeed />
+      {/* 30-Day Chronological Threat Timeline — Fraud Campaigns & Malware Distribution Waves */}
+      <CommandCentreThreatTimeline30d onSelectInvestigation={onSelectInvestigation} />
+
+      {/* Real-Time South African Banking & Cyber Threat Feeds */}
+      <GlobalThreatFeed
+        investigations={investigations}
+        onSelectInvestigation={onSelectInvestigation}
+        onRefresh={onRefresh}
+      />
 
       {/* Primary Investigation Progress Kanban Board */}
       {viewMode === 'kanban' && (
@@ -311,6 +359,15 @@ export function CommandCentre({
                     </td>
                     <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleOneClickExecExport(inv)}
+                          disabled={exportingExecCaseId === inv.id}
+                          title="One-Click Executive Case Summary PDF (with Custom Notes & 300 DPI Entity Relationship Graph)"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer disabled:opacity-50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {exportingExecCaseId === inv.id ? 'Exporting...' : 'Exec PDF'}
+                        </button>
                         <button
                           onClick={() => onSelectInvestigation(inv.id, 'map')}
                           title="Open Visual Investigation Map"

@@ -1,7 +1,10 @@
 import {
   CheckCircle2,
   Download,
+  Eye,
   FileArchive,
+  FileText,
+  GitBranch,
   Lock,
   Scale,
   ShieldAlert,
@@ -34,6 +37,49 @@ const WIZARD_STEPS = [
   '10. Disclosure Record',
 ];
 
+const SAPS_205_PRESETS = [
+  {
+    id: 'COMBINED_FICA_RICA_PDF',
+    label: 'SAPS Section 205 — Combined Bank FICA & Telco RICA Subpoena Dossier (PDF)',
+    variant: 'COMBINED_FICA_RICA',
+    format: 'PDF' as ExportJob['format'],
+    courtDistrict: 'Johannesburg / Pretoria Commercial Crimes Magistrate Court',
+    respondentTarget: 'First National Bank (FNB) / Capitec Subpoena Compliance & MTN SA RICA Judicial Desk',
+    statutoryBasis:
+      'Section 205 Criminal Procedure Act 51 of 1977 read with FICA s29/s38 (Bank KYC & 90-Day Ledger) and RICA s39 (MSISDN Subscriber & Cell-ID Tower Logs) — Configurable Reference',
+  },
+  {
+    id: 'BANK_FICA_MULE_PDF',
+    label: 'SAPS Section 205 — Commercial Bank Mule Account FICA s29/s38 Subpoena Schedule (PDF)',
+    variant: 'BANK_MULE_FICA_ONLY',
+    format: 'PDF' as ExportJob['format'],
+    courtDistrict: 'Specialised Commercial Crime Court (Pretoria / Johannesburg)',
+    respondentTarget: 'Commercial Bank Subpoena & Fraud Compliance Unit (FNB / Capitec / Standard Bank / ABSA / Nedbank)',
+    statutoryBasis:
+      'Section 205 Criminal Procedure Act 51 of 1977 read with Financial Intelligence Centre Act 38 of 2001 (FICA KYC, Beneficial Owner, Account Opening IP & 90-Day Transaction Statement)',
+  },
+  {
+    id: 'TELCO_RICA_MSISDN_PDF',
+    label: 'SAPS Section 205 — Mobile Network Operator RICA s39 Subscriber & Tower Cell-ID Subpoena (PDF)',
+    variant: 'TELCO_RICA_MSISDN',
+    format: 'PDF' as ExportJob['format'],
+    courtDistrict: 'Regional Magistrate Court — Cybercrime & Electronic Communications Docket',
+    respondentTarget: 'Mobile Network Operator Law Enforcement Liaison (Vodacom / MTN / Telkom / Cell C RICA Officer)',
+    statutoryBasis:
+      'Section 205 Criminal Procedure Act 51 of 1977 read with RICA Act 70 of 2002 s39 (Subscriber ID, SIM Swap History, IMEI Device Binding & Base Station Cell-ID Call Data Records)',
+  },
+  {
+    id: 'FULL_205_LE_ZIP_PACKAGE',
+    label: 'SAPS Section 205 — Full Law Enforcement Subpoena Evidence Archive (.ZIP + SHA256SUMS + Manifest)',
+    variant: 'FULL_LE_ZIP_BUNDLE',
+    format: 'LE_ZIP' as ExportJob['format'],
+    courtDistrict: 'Johannesburg / Pretoria Commercial Crimes Magistrate Court',
+    respondentTarget: 'SAPS Commercial Crime Unit / DPCI Hawks Investigating Officer & Subpoena Respondents',
+    statutoryBasis:
+      'Section 205 Criminal Procedure Act 51 of 1977 read with Cybercrimes Act 19 of 2020, ECTA s15, FICA & RICA (Complete Sealed 14-Folder Law Enforcement ZIP Archive)',
+  },
+];
+
 export function ReportExportWizard({ investigations, initialInvestigationId, activeUser, refreshKey, onGlobalRefresh }: Props) {
   const [viewMode, setViewMode] = useState<'wizard' | 'jobs' | 'verify' | 'batch'>('wizard');
   const [step, setStep] = useState(1);
@@ -53,6 +99,10 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
   const [stationUnit, setStationUnit] = useState('Commercial Crime Investigation Unit');
   const [disclosurePurpose, setDisclosurePurpose] = useState('Evidence referral for law enforcement consideration under Cybercrimes Act 19 of 2020');
   const [templateName, setTemplateName] = useState('SAPS / Hawks Evidence Referral Package (27-Section Standard)');
+  const [selected205PresetId, setSelected205PresetId] = useState<string>(SAPS_205_PRESETS[0].id);
+  const [saps205CourtDistrict, setSaps205CourtDistrict] = useState(SAPS_205_PRESETS[0].courtDistrict);
+  const [saps205RespondentTarget, setSaps205RespondentTarget] = useState(SAPS_205_PRESETS[0].respondentTarget);
+  const [saps205StatutoryBasis, setSaps205StatutoryBasis] = useState(SAPS_205_PRESETS[0].statutoryBasis);
   const [selectedFindingIds, setSelectedFindingIds] = useState<string[]>([]);
   const [selectedEvidenceIds, setSelectedEvidenceIds] = useState<string[]>([]);
   const [includeGraph, setIncludeGraph] = useState(true);
@@ -60,6 +110,16 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
   const [redactionProfileId, setRedactionProfileId] = useState('red-saps');
   const [format, setFormat] = useState<ExportJob['format']>('LE_ZIP');
   const [encryptionPassword, setEncryptionPassword] = useState('');
+
+  // One-Click Executive Case Summary state
+  const [customInvestigatorNotes, setCustomInvestigatorNotes] = useState(
+    'Victim-side artifact chain and passive OSINT correlation confirm bilingual school-lookalike invoice BEC and credential harvesting infrastructure routing victim EFTs into domestic commercial bank mule accounts. Recommend immediate Section 205 CPA subpoena execution on Schedule A (Bank FICA KYC & 90-day ledger) and Schedule B (MNO RICA subscriber & Cell-ID logs).'
+  );
+  const [execGraphLayoutMode, setExecGraphLayoutMode] = useState<'CLUSTER_SWIMLANES' | 'RADIAL_HUB' | 'HIERARCHICAL_FLOW'>('CLUSTER_SWIMLANES');
+  const [execGraphDpi, setExecGraphDpi] = useState<number>(300);
+  const [execSaveNoteToCase, setExecSaveNoteToCase] = useState<boolean>(true);
+  const [execHighResSvgPreview, setExecHighResSvgPreview] = useState<string | null>(null);
+  const [showExecGraphModal, setShowExecGraphModal] = useState<boolean>(false);
 
   // Created job in wizard
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
@@ -115,11 +175,144 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
   const activeJob = jobs.find((j) => j.id === activeJobId) || null;
   const activeProfile = profiles.find((p) => p.id === redactionProfileId) || null;
 
+  function handleApply205Preset(presetId: string, jumpToPreview = false) {
+    const preset = SAPS_205_PRESETS.find((p) => p.id === presetId) || SAPS_205_PRESETS[0];
+    setSelected205PresetId(preset.id);
+    setRecipientCategory('SAPS_HAWKS');
+    setRecipientName('South African Police Service (SAPS) — Commercial Crime Unit / Section 205 Subpoena IO');
+    setAgency('South African Police Service (SAPS)');
+    setStationUnit('Commercial Crime Investigation Unit / Section 205 Subpoena Desk');
+    setTemplateName('SAPS Section 205 CPA Subpoena Application Support Dossier (Bank FICA & Telco RICA)');
+    setRedactionProfileId('red-saps');
+    setFormat(preset.format);
+    setSaps205CourtDistrict(preset.courtDistrict);
+    setSaps205RespondentTarget(preset.respondentTarget);
+    setSaps205StatutoryBasis(preset.statutoryBasis);
+    setDisclosurePurpose(
+      `Technical evidence schedule supporting SAPS Investigating Officer application for a Section 205 CPA Subpoena (${preset.label})`
+    );
+    setIncludeGraph(true);
+    setIncludeTimeline(true);
+    if (jumpToPreview) {
+      setStep(7);
+      setFeedback(`Loaded preset "${preset.label}" into wizard and jumped to Step 7 preview.`);
+    } else {
+      setFeedback(`Applied preset "${preset.label}" (${preset.format}).`);
+    }
+  }
+
+  async function handleOneClickGenerateSaps205Package(overrideFormat?: 'PDF' | 'LE_ZIP') {
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const preset = SAPS_205_PRESETS.find((p) => p.id === selected205PresetId) || SAPS_205_PRESETS[0];
+      const targetFormat = overrideFormat || (preset.format === 'LE_ZIP' ? 'LE_ZIP' : 'PDF');
+      const res = await apiFetch<{
+        ok: boolean;
+        job_id: string;
+        export_ref: string;
+        case_ref: string;
+        format: string;
+        package_sha256: string;
+        downloadUrl: string;
+        filename: string;
+      }>('/api/exports/presets/saps-205-quick-generate', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: invId,
+          preset_variant: preset.variant,
+          format: targetFormat,
+          court_district: saps205CourtDistrict,
+          respondent_target: saps205RespondentTarget,
+          statutory_basis: saps205StatutoryBasis,
+        }),
+      });
+      setActiveJobId(res.job_id);
+      setFeedback(
+        `One-Click SAPS Section 205 Subpoena Package generated: ${res.export_ref} (${res.format} · SHA-256: ${res.package_sha256.slice(0, 20)}...). Downloading now.`
+      );
+      await loadMetaAndJobs();
+      onGlobalRefresh();
+      await apiDownload(res.downloadUrl, res.filename);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOneClickExecutiveCaseSummary(mode: 'DOWNLOAD_PDF' | 'PREVIEW_GRAPH' | 'DOWNLOAD_SVG') {
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        job_id: string;
+        export_ref: string;
+        case_ref: string;
+        package_sha256: string;
+        downloadUrl: string;
+        filename: string;
+        graph_svg: string;
+      }>('/api/exports/executive-case-summary-pdf', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: invId,
+          custom_investigator_notes: customInvestigatorNotes,
+          redaction_profile_id: redactionProfileId,
+          graph_layout_mode: execGraphLayoutMode,
+          graph_dpi: execGraphDpi,
+          save_note_to_case: execSaveNoteToCase,
+          recipient_name: recipientName,
+        }),
+      });
+      setActiveJobId(res.job_id);
+      if (res.graph_svg) {
+        setExecHighResSvgPreview(res.graph_svg);
+      }
+      await loadMetaAndJobs();
+      onGlobalRefresh();
+
+      if (mode === 'PREVIEW_GRAPH') {
+        setShowExecGraphModal(true);
+        setFeedback(
+          `Generated Executive Case Summary & ${execGraphDpi} DPI Entity Relationship Graph (${res.export_ref}). Previewing high-resolution cluster map.`
+        );
+      } else if (mode === 'DOWNLOAD_SVG' && res.graph_svg) {
+        const blob = new Blob([res.graph_svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${res.export_ref}_${execGraphDpi}DPI_Relationship_Graph.svg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        setFeedback(`Downloaded ${execGraphDpi} DPI Vector Entity Relationship Graph SVG (${res.export_ref}).`);
+      } else {
+        setFeedback(
+          `One-Click Executive Case Summary PDF generated with custom investigator notes & ${execGraphDpi} DPI entity relationship graph: ${res.export_ref} (SHA-256: ${res.package_sha256.slice(0, 20)}...).`
+        );
+        await apiDownload(res.downloadUrl, res.filename);
+      }
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSubmitForApproval() {
     setBusy(true);
     setError(null);
     setFeedback(null);
     try {
+      const isSaps205 = /205|subpoena/i.test(templateName);
+      const effectivePurpose = isSaps205
+        ? `${disclosurePurpose} [Section 205 CPA Subpoena Schedule — Court: ${saps205CourtDistrict} | Respondent(s): ${saps205RespondentTarget} | Basis: ${saps205StatutoryBasis}]`
+        : disclosurePurpose;
       const res = await apiFetch<{ id: string; export_ref: string }>('/api/exports/jobs', {
         method: 'POST',
         body: JSON.stringify({
@@ -129,7 +322,7 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
           template_name: templateName,
           format,
           redaction_profile_id: redactionProfileId,
-          disclosure_purpose: disclosurePurpose,
+          disclosure_purpose: effectivePurpose,
           selectedFindingIds,
           selectedEvidenceIds,
           includeGraph,
@@ -223,7 +416,7 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">SAPS / Hawks Evidence Referral &amp; Report Export Studio</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Guided 10-step disclosure workflow generating 27-section referrals, DOCX/PDF/HTML reports, SHA-256 sealed Law Enforcement ZIP packages, and package integrity verification.
+            Guided 10-step disclosure workflow generating 27-section referrals, one-click Executive Case Summary PDFs with high-resolution entity relationship graphs, and SHA-256 sealed Law Enforcement ZIP packages.
           </p>
         </div>
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -279,6 +472,231 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
       {/* MODE 1: 10-STEP GUIDED EXPORT WIZARD */}
       {viewMode === 'wizard' && (
         <div className="space-y-5">
+          {/* ONE-CLICK EXECUTIVE CASE SUMMARY REPORT EXPORT (CUSTOM NOTES + HIGH-RES ENTITY RELATIONSHIP GRAPH) */}
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-3.5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942]">
+                  <FileText className="w-4 h-4 text-[#0F2942]" />
+                  One-Click Executive Case Summary Report — Custom Investigator Notes &amp; High-Resolution Entity Relationship Graph
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Export an executive-ready PDF briefing combining case KPIs, custom investigator analytical commentary, categorized findings, and a print-ready 300 DPI landscape entity relationship cluster map.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleOneClickExecutiveCaseSummary('PREVIEW_GRAPH')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview {execGraphDpi} DPI Relationship Graph
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleOneClickExecutiveCaseSummary('DOWNLOAD_SVG')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  Export High-Res Graph (.SVG)
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleOneClickExecutiveCaseSummary('DOWNLOAD_PDF')}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#0F2942] hover:bg-[#17395A] rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {busy ? 'Generating Executive Summary...' : 'One-Click Export Executive Summary PDF'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+              <div className="lg:col-span-7 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    Custom Investigator Briefing Notes &amp; Analytical Commentary (Embedded in PDF &amp; Graph Legend)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={execSaveNoteToCase}
+                      onChange={(e) => setExecSaveNoteToCase(e.target.checked)}
+                    />
+                    Also pin note to case workspace
+                  </label>
+                </div>
+                <textarea
+                  rows={3}
+                  value={customInvestigatorNotes}
+                  onChange={(e) => setCustomInvestigatorNotes(e.target.value)}
+                  placeholder="Enter custom investigator notes, executive findings, recommended subpoenas, or attribution caveats for this briefing..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:border-[#0F2942]"
+                />
+              </div>
+
+              <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Graph Cluster Topology</label>
+                  <select
+                    value={execGraphLayoutMode}
+                    onChange={(e) => setExecGraphLayoutMode(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                  >
+                    <option value="CLUSTER_SWIMLANES">4-Cluster Domain Swimlanes (Victim → Comms → Infra → Finance)</option>
+                    <option value="HIERARCHICAL_FLOW">Hierarchical Evidence Chain Topology</option>
+                    <option value="RADIAL_HUB">Central Subject Hub Topology</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Entity Graph Resolution</label>
+                  <select
+                    value={execGraphDpi}
+                    onChange={(e) => setExecGraphDpi(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs font-mono"
+                  >
+                    <option value={300}>300 DPI Print-Ready Vector</option>
+                    <option value={600}>600 DPI Forensic Archival Vector</option>
+                    <option value={150}>150 DPI Standard Briefing</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2 p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 flex items-center justify-between">
+                  <span>
+                    Active Case: <strong className="font-mono text-slate-900">{caseBundle?.investigation?.case_ref || 'Loading...'}</strong>
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {caseBundle?.entities?.length || 0} entities · {caseBundle?.relationships?.length || 0} edges · {caseBundle?.findings?.length || 0} findings
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick One-Click SAPS Section 205 Subpoena Preset Bar */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942]">
+                  <Scale className="w-3.5 h-3.5 text-[#0F2942]" />
+                  One-Click Preset — SAPS Section 205 CPA Subpoena Package Generator
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Select a Section 205 subpoena preset to pre-populate Schedule A (Bank FICA s29/s38), Schedule B (Telco RICA s39), and Obtainability Boundary stop markers — or generate &amp; download the subpoena package in a single click.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleApply205Preset(selected205PresetId, true)}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer"
+                >
+                  Apply Preset to Wizard
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleOneClickGenerateSaps205Package('PDF')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F2942] hover:bg-[#17395A] rounded-md shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {busy ? 'Generating Section 205 Package...' : 'One-Click Generate Section 205 PDF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !invId}
+                  onClick={() => handleOneClickGenerateSaps205Package('LE_ZIP')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <FileArchive className="w-3.5 h-3.5" />
+                  One-Click Section 205 ZIP Bundle
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Active Case for Section 205 Package</label>
+                <select
+                  value={invId}
+                  onChange={(e) => setInvId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                >
+                  {investigations.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.case_ref} — {inv.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Section 205 Subpoena Preset Profile</label>
+                <select
+                  value={selected205PresetId}
+                  onChange={(e) => handleApply205Preset(e.target.value, false)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                >
+                  {SAPS_205_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Target Respondent Institution(s) &amp; Court</label>
+                <input
+                  value={saps205RespondentTarget}
+                  onChange={(e) => setSaps205RespondentTarget(e.target.value)}
+                  placeholder="Bank FICA / Telco RICA Subpoena Respondent..."
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* High-Resolution Entity Relationship Graph Preview Modal */}
+          {showExecGraphModal && execHighResSvgPreview && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+              <div className="bg-white border border-slate-200 rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+                <div className="px-5 py-3.5 bg-[#0B192C] text-white flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold">
+                      High-Resolution Entity Relationship Graph Preview ({execGraphDpi} DPI Vector Cluster Map)
+                    </div>
+                    <div className="text-[11px] text-slate-300 font-mono">
+                      Case: {caseBundle?.investigation?.case_ref} · Custom Investigator Notes Embedded
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickExecutiveCaseSummary('DOWNLOAD_PDF')}
+                      className="px-3 py-1 text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white rounded cursor-pointer"
+                    >
+                      Download Full Executive Summary PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowExecGraphModal(false)}
+                      className="px-3 py-1 text-xs text-slate-200 hover:text-white cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className="p-4 overflow-auto bg-slate-100 flex-1"
+                  dangerouslySetInnerHTML={{ __html: execHighResSvgPreview }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Stepper Strip */}
           <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-wrap gap-1.5">
             {WIZARD_STEPS.map((lbl, idx) => {
@@ -381,23 +799,109 @@ export function ReportExportWizard({ investigations, initialInvestigationId, act
             {step === 3 && (
               <div className="space-y-4 max-w-2xl">
                 <h2 className="text-base font-semibold text-slate-900">Step 3: Select Report Template &amp; Package Format</h2>
+
+                {/* Highlighted Quick Action for Custom SAPS Section 205 Subpoena PDF Template */}
+                <div className="p-4 rounded-lg border border-blue-200 bg-blue-50/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-[#0F2942] flex items-center gap-1.5">
+                      <Scale className="w-4 h-4 text-[#0F2942]" />
+                      SAPS Section 205 CPA Subpoena Application — Custom PDF Report Template
+                    </div>
+                    <p className="text-slate-600 mt-0.5">
+                      Tailors the PDF report with Schedule A (Bank FICA KYC &amp; 90-day statement indicators), Schedule B (Telco RICA MSISDN &amp; Cell-ID indicators), and Obtainability Boundary stop markers for SAPS IO &amp; Magistrate subpoena applications.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTemplateName('SAPS Section 205 CPA Subpoena Application Support Dossier (Bank FICA & Telco RICA)');
+                      setRecipientCategory('SAPS_HAWKS');
+                      setRedactionProfileId('red-saps');
+                      setFormat('PDF');
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold bg-[#0F2942] text-white rounded-md hover:bg-[#17395A] shrink-0 cursor-pointer"
+                  >
+                    Apply Section 205 Subpoena PDF Template
+                  </button>
+                </div>
+
                 <div className="space-y-2.5 text-xs">
-                  {templates.map((tpl) => (
+                  {(templates.some((t) => /205|subpoena/i.test(t.name))
+                    ? templates
+                    : [
+                        ...templates,
+                        {
+                          id: 'tpl-saps-205',
+                          name: 'SAPS Section 205 CPA Subpoena Application Support Dossier (Bank FICA & Telco RICA)',
+                          description:
+                            'Custom PDF report template structured specifically for South African Police Service (SAPS) Investigating Officers applying for a Section 205 Criminal Procedure Act (Act 51 of 1977) subpoena before a Magistrate.',
+                        },
+                      ]
+                  ).map((tpl) => (
                     <label key={tpl.id} className={`block p-3.5 border rounded-md cursor-pointer ${templateName === tpl.name ? 'border-[#0F2942] bg-blue-50/40' : 'border-slate-200'}`}>
                       <div className="flex items-center gap-2">
-                        <input type="radio" checked={templateName === tpl.name} onChange={() => setTemplateName(tpl.name)} />
+                        <input
+                          type="radio"
+                          checked={templateName === tpl.name}
+                          onChange={() => {
+                            setTemplateName(tpl.name);
+                            if (/205|subpoena/i.test(tpl.name)) {
+                              setFormat('PDF');
+                            }
+                          }}
+                        />
                         <span className="font-semibold text-slate-900">{tpl.name}</span>
+                        {/205|subpoena/i.test(tpl.name) && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-amber-100 text-amber-900 rounded">
+                            SECTION 205 CPA PDF
+                          </span>
+                        )}
                       </div>
                       <p className="text-slate-600 mt-1 ml-5">{tpl.description}</p>
                     </label>
                   ))}
                 </div>
+
+                {/205|subpoena/i.test(templateName) && (
+                  <div className="p-4 border border-slate-200 rounded-md bg-slate-50 space-y-3 text-xs">
+                    <div className="font-semibold text-slate-900">
+                      Section 205 CPA Subpoena Application Parameters (Configurable Reference — Not Legal Advice)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Magistrate&apos;s Court District</label>
+                        <input
+                          value={saps205CourtDistrict}
+                          onChange={(e) => setSaps205CourtDistrict(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Target Respondent Institution(s) (Bank / MNO / ISP)</label>
+                        <input
+                          value={saps205RespondentTarget}
+                          onChange={(e) => setSaps205RespondentTarget(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Statutory Instrument Recital</label>
+                      <input
+                        value={saps205StatutoryBasis}
+                        onChange={(e) => setSaps205StatutoryBasis(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="pt-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">Export Deliverable Format</label>
                   <select value={format} onChange={(e) => setFormat(e.target.value as ExportJob['format'])} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white">
+                    <option value="PDF">Standalone Custom PDF Report (SAPS Section 205 Subpoena Schedule / 27-Section Dossier + Landscape Graph Appendix)</option>
                     <option value="LE_ZIP">Law Enforcement Structured ZIP Package (00-READ-ME.pdf through manifest.json + SHA256SUMS.txt)</option>
                     <option value="LE_ZIP_ENCRYPTED">Encrypted Law Enforcement ZIP Package (AES-256-GCM .zip.enc, Out-of-Band Key)</option>
-                    <option value="PDF">Standalone 27-Section PDF Report + Landscape Graph Appendix</option>
                     <option value="DOCX">Editable Microsoft Word Referral Draft (.docx)</option>
                     <option value="HTML">Sanitised Interactive HTML Dossier (.html)</option>
                   </select>

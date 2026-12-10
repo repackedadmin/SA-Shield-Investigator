@@ -93,26 +93,44 @@ function EntityNodeCard({ data, selected }: NodeProps) {
   const isClusterSummary = Boolean(data.isClusterSummary);
   const isBookmarked = Boolean(data.isBookmarked);
   const onToggleBookmark = data.onToggleBookmark as ((entity: InvestigationEntity) => void) | undefined;
+  const onExpandCluster = data.onExpandCluster as ((clusterName: string) => void) | undefined;
+  const effectiveCluster = (data.effectiveCluster as string | undefined) || ent.cluster_group || ent.tree_branch;
+  const staggerIndex = Number(data.staggerIndex ?? 0);
+  const isClusterMorph = Boolean(data.isClusterMorph);
+  const staggerDelayMs = Math.min(staggerIndex, 18) * 18;
 
   return (
     <div
+      style={{ '--sa-stagger-delay': `${staggerDelayMs}ms` } as React.CSSProperties}
       className={`w-[228px] bg-white rounded-lg border transition-shadow ${
-        selected ? 'ring-2 ring-blue-600 border-blue-600 shadow-md' : 'border-slate-300 shadow-xs hover:border-slate-400'
+        isClusterMorph ? 'sa-cluster-morph' : 'sa-node-enter'
+      } ${
+        isClusterSummary
+          ? 'ring-2 ring-cyan-600/80 border-cyan-700 shadow-md'
+          : selected
+          ? 'ring-2 ring-blue-600 border-blue-600 shadow-md'
+          : 'border-slate-300 shadow-xs hover:border-slate-400'
       }`}
     >
       <Handle type="target" position={Position.Top} className="!w-2 !h-2 !bg-slate-400" />
       <Handle type="target" position={Position.Left} id="left" className="!w-2 !h-2 !bg-slate-400" />
-      <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-100" style={{ backgroundColor: meta.bgTint }}>
+      <div
+        className="px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-100"
+        style={{ backgroundColor: isClusterSummary ? '#ECFEFF' : meta.bgTint }}
+      >
         <div className="flex items-center gap-1.5 min-w-0">
-          <span style={{ color: meta.color }} className="shrink-0">
-            <EntityIcon type={ent.entity_type} className="w-3.5 h-3.5" />
+          <span style={{ color: isClusterSummary ? '#0E7490' : meta.color }} className="shrink-0">
+            {isClusterSummary ? <Layers className="w-3.5 h-3.5" /> : <EntityIcon type={ent.entity_type} className="w-3.5 h-3.5" />}
           </span>
-          <span className="text-[11px] font-semibold truncate" style={{ color: meta.color }}>
-            {isClusterSummary ? `Cluster: ${ent.cluster_group}` : meta.label}
+          <span
+            className="text-[11px] font-semibold truncate"
+            style={{ color: isClusterSummary ? '#155E75' : meta.color }}
+          >
+            {isClusterSummary ? `Cluster Pod: ${ent.cluster_group}` : meta.label}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {onToggleBookmark && (
+          {onToggleBookmark && !isClusterSummary && (
             <button
               type="button"
               onClick={(e) => {
@@ -127,7 +145,9 @@ function EntityNodeCard({ data, selected }: NodeProps) {
               <Star className={`w-3 h-3 ${isBookmarked ? 'fill-amber-400' : ''}`} />
             </button>
           )}
-          <span className="text-[10px] font-mono text-slate-600 shrink-0">{ent.confidence_level[0]}</span>
+          <span className="text-[10px] font-mono tabular-nums text-slate-600 shrink-0">
+            {isClusterSummary ? 'POD' : ent.confidence_level[0]}
+          </span>
         </div>
       </div>
       <div className="px-3 py-2 space-y-1">
@@ -135,16 +155,37 @@ function EntityNodeCard({ data, selected }: NodeProps) {
           {ent.label}
         </p>
         <div className="text-[11px] font-mono text-slate-600 truncate" title={ent.value}>
-          <SensitiveValue value={ent.value} itemKey={`map-node-${ent.id}`} entityType={ent.entity_type} compact />
+          {isClusterSummary ? (
+            <span className="text-cyan-800 font-medium">{ent.value}</span>
+          ) : (
+            <SensitiveValue value={ent.value} itemKey={`map-node-${ent.id}`} entityType={ent.entity_type} compact />
+          )}
         </div>
         <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-          <span>{ent.verification_status}</span>
-          <div className="flex items-center gap-1.5 font-mono">
-            {ent.evidence_ids && ent.evidence_ids.length > 0 && <span>EV:{ent.evidence_ids.length}</span>}
-            {ent.related_cases && ent.related_cases.length > 0 && (
-              <span className="text-amber-700 font-semibold">+{ent.related_cases.length} Case</span>
+          <span className="truncate max-w-[120px]" title={effectiveCluster || ent.verification_status}>
+            {effectiveCluster ? `${effectiveCluster} · ${ent.verification_status}` : ent.verification_status}
+          </span>
+          <div className="flex items-center gap-1.5 font-mono tabular-nums shrink-0">
+            {isClusterSummary && onExpandCluster && ent.cluster_group ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExpandCluster(ent.cluster_group!);
+                }}
+                className="px-1.5 py-0.5 rounded bg-cyan-700 text-white text-[10px] font-sans font-semibold hover:bg-cyan-800 cursor-pointer"
+              >
+                Expand Pod
+              </button>
+            ) : (
+              <>
+                {ent.evidence_ids && ent.evidence_ids.length > 0 && <span>EV:{ent.evidence_ids.length}</span>}
+                {ent.related_cases && ent.related_cases.length > 0 && (
+                  <span className="text-amber-700 font-semibold">+{ent.related_cases.length} Case</span>
+                )}
+                {ent.is_masked && <span className="text-red-700 font-semibold">MASKED</span>}
+              </>
             )}
-            {ent.is_masked && <span className="text-red-700 font-semibold">MASKED</span>}
           </div>
         </div>
       </div>
@@ -221,6 +262,44 @@ function computeRadialLayout(nodes: Node[], edges: Edge[], centerId: string) {
   return positioned;
 }
 
+function computeClusterPodLayout(nodes: Node[]) {
+  if (nodes.length === 0) return nodes;
+  const groups = new Map<string, Node[]>();
+  for (const n of nodes) {
+    const clusterKey = String((n.data as any)?.effectiveCluster || 'Unclustered');
+    const list = groups.get(clusterKey) || [];
+    list.push(n);
+    groups.set(clusterKey, list);
+  }
+
+  const clusterEntries = Array.from(groups.entries());
+  const podColumns = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(clusterEntries.length))));
+  const podWidth = 580;
+  const podHeight = 400;
+  const positioned: Node[] = [];
+
+  clusterEntries.forEach(([, memberNodes], clusterIdx) => {
+    const podCol = clusterIdx % podColumns;
+    const podRow = Math.floor(clusterIdx / podColumns);
+    const originX = podCol * podWidth;
+    const originY = podRow * podHeight;
+
+    memberNodes.forEach((node, memberIdx) => {
+      const innerCol = memberIdx % 2;
+      const innerRow = Math.floor(memberIdx / 2);
+      positioned.push({
+        ...node,
+        position: {
+          x: originX + innerCol * 254,
+          y: originY + innerRow * 116,
+        },
+      });
+    });
+  });
+
+  return positioned;
+}
+
 function buildEdgeVisual(rel: EntityRelationship, isHorizontal: boolean): Edge {
   const confirmed = rel.verification_status === 'CONFIRMED' || rel.verification_status === 'VERIFIED';
   const suspected = rel.verification_status === 'SUSPECTED';
@@ -278,8 +357,16 @@ function MappingWorkspaceInner({
   // Filters & Clustering
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [clusterGroupingMode, setClusterGroupingMode] = useState<'CLUSTER_GROUP' | 'TREE_BRANCH'>('CLUSTER_GROUP');
+  const [clusterFilter, setClusterFilter] = useState<string>('ALL');
+  const [excludedClusters, setExcludedClusters] = useState<string[]>([]);
+  const [minConfidenceFilter, setMinConfidenceFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM_PLUS'>('ALL');
   const [relStatusFilter, setRelStatusFilter] = useState<string>('ALL');
+  const [hiddenRelTypes, setHiddenRelTypes] = useState<string[]>([]);
   const [collapsedClusters, setCollapsedClusters] = useState<string[]>([]);
+  const [spatialClusterGrouping, setSpatialClusterGrouping] = useState<boolean>(false);
+  const [clusterMorphTick, setClusterMorphTick] = useState<number>(0);
+  const [showCanvasFilterHud, setShowCanvasFilterHud] = useState<boolean>(true);
   const [radialCenterId, setRadialCenterId] = useState<string | null>(null);
 
   // Tree branches state (custom branches allowed!)
@@ -410,21 +497,118 @@ function MappingWorkspaceInner({
     return Array.from(set);
   }, [entities, customBranches]);
 
+  const getEntityEffectiveCluster = useCallback(
+    (e: InvestigationEntity): string => {
+      if (clusterGroupingMode === 'TREE_BRANCH') {
+        return e.tree_branch || e.cluster_group || 'Unassigned Branch';
+      }
+      return e.cluster_group || e.tree_branch || '';
+    },
+    [clusterGroupingMode]
+  );
+
   const allClusters = useMemo(() => {
-    return Array.from(new Set(entities.map((e) => e.cluster_group).filter(Boolean) as string[]));
-  }, [entities]);
+    return Array.from(
+      new Set(entities.map((e) => getEntityEffectiveCluster(e)).filter(Boolean))
+    );
+  }, [entities, getEntityEffectiveCluster]);
+
+  const clusterCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of entities) {
+      const c = getEntityEffectiveCluster(e);
+      if (c) map.set(c, (map.get(c) || 0) + 1);
+    }
+    return map;
+  }, [entities, getEntityEffectiveCluster]);
+
+  const activeRelationshipTypes = useMemo(() => {
+    const counts = new Map<RelationshipTypeCode, number>();
+    for (const r of relationships) {
+      counts.set(r.relationship_type, (counts.get(r.relationship_type) || 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [relationships]);
+
+  const applyRelationshipPreset = useCallback(
+    (preset: 'ALL' | 'NONE' | 'INVERT' | 'FINANCIAL' | 'INFRASTRUCTURE' | 'COMMS_ATTRIBUTION') => {
+      const allPresent = activeRelationshipTypes.map(([t]) => t);
+      if (preset === 'ALL') {
+        setHiddenRelTypes([]);
+        return;
+      }
+      if (preset === 'NONE') {
+        setHiddenRelTypes(allPresent);
+        return;
+      }
+      if (preset === 'INVERT') {
+        setHiddenRelTypes((prev) => allPresent.filter((t) => !prev.includes(t)));
+        return;
+      }
+      const finSet = new Set(['PAID_INTO', 'TRANSFERRED_TO', 'FUNDS', 'OWNS_ACCOUNT', 'LINKED_TO_TRANSACTION']);
+      const infraSet = new Set([
+        'RESOLVES_TO',
+        'HOSTED_ON',
+        'REGISTERED_BY',
+        'USES_NAMESERVER',
+        'ISSUED_CERTIFICATE',
+        'REDIRECTS_TO',
+        'SHARES_INFRASTRUCTURE_WITH',
+      ]);
+      const commsSet = new Set([
+        'SENT_BY',
+        'CONTACTED_VIA',
+        'IMPERSONATES',
+        'CONTROLS',
+        'OPERATES',
+        'ASSOCIATED_WITH',
+        'TARGETS',
+      ]);
+      const targetSet =
+        preset === 'FINANCIAL' ? finSet : preset === 'INFRASTRUCTURE' ? infraSet : commsSet;
+      setHiddenRelTypes(allPresent.filter((t) => !targetSet.has(t)));
+    },
+    [activeRelationshipTypes]
+  );
 
   // Filtered entities & relationships according to mode & filters
   const { visibleEntities, visibleRelationships } = useMemo(() => {
     let ents = entities.filter((e) => {
       if (typeFilter !== 'ALL' && e.entity_type !== typeFilter) return false;
+      if (minConfidenceFilter === 'HIGH' && e.confidence_level !== 'HIGH') return false;
+      if (
+        minConfidenceFilter === 'MEDIUM_PLUS' &&
+        e.confidence_level !== 'HIGH' &&
+        e.confidence_level !== 'MEDIUM'
+      ) {
+        return false;
+      }
+      const effCluster = getEntityEffectiveCluster(e);
+      if (effCluster && excludedClusters.includes(effCluster)) return false;
+      if (clusterFilter === '__UNCLUSTERED__' && effCluster) return false;
+      if (clusterFilter !== 'ALL' && clusterFilter !== '__UNCLUSTERED__' && effCluster !== clusterFilter) return false;
       const q = searchQuery.trim().toLowerCase();
-      if (q && !`${e.label} ${e.value} ${e.entity_type} ${(e.tags || []).join(' ')}`.toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !`${e.label} ${e.value} ${e.entity_type} ${effCluster} ${(e.tags || []).join(' ')}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
 
     if (mode === 'financial') {
-      const finTypes = new Set(['victim', 'financial_transaction', 'bank_account', 'crypto_wallet', 'organisation', 'threat_actor', 'investigation']);
+      const finTypes = new Set([
+        'victim',
+        'financial_transaction',
+        'bank_account',
+        'crypto_wallet',
+        'organisation',
+        'threat_actor',
+        'investigation',
+      ]);
       ents = ents.filter((e) => finTypes.has(e.entity_type));
     }
 
@@ -432,13 +616,15 @@ function MappingWorkspaceInner({
     const collapsedRepMap = new Map<string, string>();
     const keptEnts: InvestigationEntity[] = [];
     for (const e of ents) {
-      if (e.cluster_group && collapsedClusters.includes(e.cluster_group)) {
-        if (!collapsedRepMap.has(e.cluster_group)) {
-          collapsedRepMap.set(e.cluster_group, e.id);
-          const members = ents.filter((m) => m.cluster_group === e.cluster_group);
+      const effCluster = getEntityEffectiveCluster(e);
+      if (effCluster && collapsedClusters.includes(effCluster)) {
+        if (!collapsedRepMap.has(effCluster)) {
+          collapsedRepMap.set(effCluster, e.id);
+          const members = ents.filter((m) => getEntityEffectiveCluster(m) === effCluster);
           keptEnts.push({
             ...e,
-            label: `${e.cluster_group} (${members.length} entities)`,
+            cluster_group: effCluster,
+            label: `${effCluster} (${members.length} entities)`,
             value: `Collapsed cluster — click to expand`,
           });
         }
@@ -450,20 +636,39 @@ function MappingWorkspaceInner({
     const visibleIds = new Set(keptEnts.map((e) => e.id));
     const rels = relationships.filter((r) => {
       if (!visibleIds.has(r.source_entity_id) || !visibleIds.has(r.target_entity_id)) return false;
+      if (hiddenRelTypes.includes(r.relationship_type)) return false;
       if (relStatusFilter === 'CONFIRMED' && r.verification_status !== 'CONFIRMED' && r.verification_status !== 'VERIFIED') return false;
       if (relStatusFilter === 'SUSPECTED' && r.verification_status !== 'SUSPECTED' && r.verification_status !== 'UNVERIFIED') return false;
       return true;
     });
 
     return { visibleEntities: keptEnts, visibleRelationships: rels };
-  }, [entities, relationships, typeFilter, searchQuery, relStatusFilter, collapsedClusters, mode]);
+  }, [
+    entities,
+    relationships,
+    typeFilter,
+    minConfidenceFilter,
+    clusterFilter,
+    excludedClusters,
+    searchQuery,
+    relStatusFilter,
+    hiddenRelTypes,
+    collapsedClusters,
+    mode,
+    getEntityEffectiveCluster,
+  ]);
+
+  const handleExpandClusterPod = useCallback((clusterName: string) => {
+    setCollapsedClusters((prev) => prev.filter((c) => c !== clusterName));
+    setClusterMorphTick((t) => t + 1);
+  }, []);
 
   // Build React Flow nodes/edges whenever mode, data, or layout changes
   useEffect(() => {
     if (mode === 'timeline') return;
 
     const isHorizontal = mode === 'financial' || (mode === 'graph' && layoutDir === 'LR');
-    const rawNodes: Node[] = visibleEntities.map((e) => ({
+    const rawNodes: Node[] = visibleEntities.map((e, idx) => ({
       id: e.id,
       type: 'entityNode',
       position: { x: e.pos_x ?? 0, y: e.pos_y ?? 0 },
@@ -472,6 +677,10 @@ function MappingWorkspaceInner({
         isClusterSummary: Boolean(e.cluster_group && collapsedClusters.includes(e.cluster_group)),
         isBookmarked: Boolean(bookmarkedEntityIds?.has(e.id)),
         onToggleBookmark: onToggleEntityBookmark,
+        onExpandCluster: handleExpandClusterPod,
+        effectiveCluster: getEntityEffectiveCluster(e),
+        staggerIndex: idx,
+        isClusterMorph: clusterMorphTick > 0,
       },
     }));
 
@@ -490,7 +699,9 @@ function MappingWorkspaceInner({
     }
 
     let laidOut: Node[];
-    if (mode === 'radial') {
+    if (spatialClusterGrouping) {
+      laidOut = computeClusterPodLayout(rawNodes);
+    } else if (mode === 'radial') {
       const center = radialCenterId && rawNodes.some((n) => n.id === radialCenterId) ? radialCenterId : rawNodes[0]?.id || '';
       laidOut = computeRadialLayout(rawNodes, rawEdges, center);
     } else if (mode === 'financial') {
@@ -499,18 +710,38 @@ function MappingWorkspaceInner({
       // Hierarchical tree layout connecting branches logically without duplicating DB entities
       laidOut = computeDagreLayout(rawNodes, rawEdges, 'TB');
     } else {
-      // Interactive graph: use saved pos_x/pos_y if most nodes have them, otherwise Dagre
+      // Interactive graph: use saved pos_x/pos_y if most nodes have them and no cluster morph was requested, otherwise Dagre
       const hasSaved = rawNodes.filter((n) => {
         const ent = (n.data as any).entity as InvestigationEntity;
         return ent.pos_x !== null && ent.pos_y !== null;
       }).length;
-      laidOut = hasSaved >= Math.max(2, rawNodes.length * 0.5) ? rawNodes : computeDagreLayout(rawNodes, rawEdges, layoutDir);
+      laidOut =
+        clusterMorphTick === 0 && hasSaved >= Math.max(2, rawNodes.length * 0.5)
+          ? rawNodes
+          : computeDagreLayout(rawNodes, rawEdges, layoutDir);
     }
 
     setRfNodes(laidOut);
     setRfEdges(rawEdges);
-    setTimeout(() => fitView({ padding: 0.16, duration: 250 }), 60);
-  }, [visibleEntities, visibleRelationships, mode, layoutDir, radialCenterId, collapsedClusters, bookmarkedEntityIds, onToggleEntityBookmark, setRfNodes, setRfEdges, fitView, setViewport]);
+    setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 60);
+  }, [
+    visibleEntities,
+    visibleRelationships,
+    mode,
+    layoutDir,
+    radialCenterId,
+    collapsedClusters,
+    spatialClusterGrouping,
+    clusterMorphTick,
+    bookmarkedEntityIds,
+    onToggleEntityBookmark,
+    handleExpandClusterPod,
+    getEntityEffectiveCluster,
+    setRfNodes,
+    setRfEdges,
+    fitView,
+    setViewport,
+  ]);
 
   function pushUndoSnapshot() {
     const snap: Record<string, { x: number; y: number }> = {};
@@ -1350,84 +1581,312 @@ function MappingWorkspaceInner({
         </div>
       </div>
 
-      {/* Filter, Cluster & Evidentiary Caution Sub-Bar */}
-      <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <Filter className="w-3.5 h-3.5 text-slate-500" />
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter nodes, tags, indicators..."
-            className="px-2.5 py-1 border border-slate-300 rounded bg-white text-xs w-48"
-          />
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-2 py-1 border border-slate-300 rounded bg-white text-xs">
-            <option value="ALL">All 29 Entity Types</option>
-            {Object.values(ENTITY_TYPE_CATALOG).map((m) => (
-              <option key={m.code} value={m.code}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <select value={relStatusFilter} onChange={(e) => setRelStatusFilter(e.target.value)} className="px-2 py-1 border border-slate-300 rounded bg-white text-xs">
-            <option value="ALL">All Relationships</option>
-            <option value="CONFIRMED">Confirmed / Verified Only</option>
-            <option value="SUSPECTED">Suspected / Unverified Only</option>
-          </select>
+      {/* Filter, Cluster & Relationship Type Toggles Sub-Bar */}
+      <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 space-y-2 text-xs shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter className="w-3.5 h-3.5 text-slate-500" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter nodes, tags, indicators..."
+              className="px-2.5 py-1 border border-slate-300 rounded bg-white text-xs w-44"
+            />
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-2 py-1 border border-slate-300 rounded bg-white text-xs">
+              <option value="ALL">All 29 Entity Types</option>
+              {Object.values(ENTITY_TYPE_CATALOG).map((m) => (
+                <option key={m.code} value={m.code}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
 
-          {allClusters.length > 0 && mode !== 'timeline' && (
-            <div className="flex items-center gap-1 pl-2 border-l border-slate-300">
-              <Layers className="w-3.5 h-3.5 text-slate-500" />
+            {/* Cluster Grouping Basis Selector */}
+            <select
+              value={clusterGroupingMode}
+              onChange={(e) => {
+                setClusterGroupingMode(e.target.value as 'CLUSTER_GROUP' | 'TREE_BRANCH');
+                setClusterFilter('ALL');
+                setExcludedClusters([]);
+                setCollapsedClusters([]);
+                setClusterMorphTick((t) => t + 1);
+              }}
+              aria-label="Cluster Grouping Mode"
+              className="px-2 py-1 border border-slate-300 rounded bg-white text-xs font-medium text-slate-800"
+            >
+              <option value="CLUSTER_GROUP">Cluster by: Explicit Group / Branch</option>
+              <option value="TREE_BRANCH">Cluster by: Investigation Tree Branch</option>
+            </select>
+
+            {/* Cluster Filter Selector */}
+            <select
+              value={clusterFilter}
+              onChange={(e) => setClusterFilter(e.target.value)}
+              aria-label="Cluster Filter"
+              className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
+            >
+              <option value="ALL">All Clusters ({allClusters.length})</option>
+              <option value="__UNCLUSTERED__">Unclustered Entities Only</option>
+              {allClusters.map((c) => (
+                <option key={c} value={c}>
+                  Cluster: {c} ({clusterCounts.get(c) || 0})
+                </option>
+              ))}
+            </select>
+
+            {/* Minimum Confidence Filter */}
+            <select
+              value={minConfidenceFilter}
+              onChange={(e) => setMinConfidenceFilter(e.target.value as 'ALL' | 'HIGH' | 'MEDIUM_PLUS')}
+              aria-label="Confidence Filter"
+              className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
+            >
+              <option value="ALL">All Confidence Levels</option>
+              <option value="HIGH">High Confidence Only</option>
+              <option value="MEDIUM_PLUS">Medium &amp; High Confidence</option>
+            </select>
+
+            <select value={relStatusFilter} onChange={(e) => setRelStatusFilter(e.target.value)} className="px-2 py-1 border border-slate-300 rounded bg-white text-xs">
+              <option value="ALL">All Relationship Statuses</option>
+              <option value="CONFIRMED">Confirmed / Verified Only</option>
+              <option value="SUSPECTED">Suspected / Unverified Only</option>
+            </select>
+
+            {savedLayouts.length > 0 && mode === 'graph' && (
+              <select
+                onChange={(e) => {
+                  const found = savedLayouts.find((l) => l.id === e.target.value);
+                  if (found) applySavedLayout(found);
+                }}
+                defaultValue=""
+                className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
+              >
+                <option value="" disabled>
+                  Restore Saved Layout ({savedLayouts.length})
+                </option>
+                {savedLayouts.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-[11px] text-slate-600">
+            <span className="font-mono text-slate-700">
+              Showing {visibleEntities.length}/{entities.length} nodes · {visibleRelationships.length}/{relationships.length} links
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-5 h-0.5 bg-blue-700" /> Confirmed
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-5 border-t-2 border-dashed border-amber-600" /> Suspected
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-5 border-t-2 border-dotted border-slate-500" /> Unverified
+            </span>
+          </div>
+        </div>
+
+        {/* Advanced Cluster Filtering Controls Bar */}
+        {allClusters.length > 0 && mode !== 'timeline' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 mr-1">
+                <Layers className="w-3.5 h-3.5 text-slate-500" />
+                Cluster Filtering &amp; Grouping:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setClusterFilter('ALL');
+                  setExcludedClusters([]);
+                  setCollapsedClusters([]);
+                }}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                  clusterFilter === 'ALL' && excludedClusters.length === 0 && collapsedClusters.length === 0
+                    ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                    : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                All Clusters ({allClusters.length})
+              </button>
               {allClusters.map((c) => {
                 const isCollapsed = collapsedClusters.includes(c);
+                const isIsolated = clusterFilter === c;
+                const isExcluded = excludedClusters.includes(c);
+                const count = clusterCounts.get(c) || 0;
                 return (
-                  <button
+                  <div
                     key={c}
-                    onClick={() =>
-                      setCollapsedClusters((prev) => (isCollapsed ? prev.filter((x) => x !== c) : [...prev, c]))
-                    }
-                    className={`px-2 py-0.5 rounded border text-[11px] cursor-pointer ${
-                      isCollapsed ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    className={`inline-flex items-center rounded border overflow-hidden ${
+                      isExcluded ? 'border-slate-200 bg-slate-100 opacity-60' : 'border-slate-300 bg-white'
                     }`}
                   >
-                    {isCollapsed ? `Expand ${c}` : `Collapse ${c}`}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExcludedClusters((prev) => prev.filter((x) => x !== c));
+                        setClusterFilter((prev) => (prev === c ? 'ALL' : c));
+                      }}
+                      title="Click to isolate this cluster on the canvas"
+                      className={`px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                        isIsolated ? 'bg-[#0F2942] text-white' : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      {c} <span className="font-mono text-[10px] opacity-75">({count})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExcludedClusters((prev) =>
+                          prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
+                        )
+                      }
+                      title={isExcluded ? `Show cluster ${c}` : `Hide cluster ${c} from canvas`}
+                      className={`px-1.5 py-0.5 text-[10px] border-l border-slate-200 cursor-pointer ${
+                        isExcluded ? 'bg-red-700 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isExcluded ? 'Hidden' : 'Hide'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollapsedClusters((prev) => (isCollapsed ? prev.filter((x) => x !== c) : [...prev, c]));
+                        setClusterMorphTick((t) => t + 1);
+                      }}
+                      title={isCollapsed ? `Expand ${c}` : `Collapse ${c} into summary node`}
+                      className={`px-1.5 py-0.5 text-[10px] border-l border-slate-200 cursor-pointer ${
+                        isCollapsed ? 'bg-slate-800 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isCollapsed ? 'Expand' : 'Collapse'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpatialClusterGrouping((prev) => !prev);
+                  setClusterMorphTick((t) => t + 1);
+                }}
+                title="Animate entities into spatial cluster pods or standard flow topology"
+                className={`px-2 py-0.5 text-[11px] border rounded font-medium cursor-pointer transition-colors ${
+                  spatialClusterGrouping
+                    ? 'bg-cyan-800 text-white border-cyan-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {spatialClusterGrouping ? 'Spatial Cluster Pods: ON' : 'Group by Cluster Pods'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCollapsedClusters(allClusters);
+                  setClusterMorphTick((t) => t + 1);
+                }}
+                className="px-2 py-0.5 text-[11px] bg-white border border-slate-300 rounded hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Collapse All Clusters
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCollapsedClusters([]);
+                  setClusterMorphTick((t) => t + 1);
+                }}
+                className="px-2 py-0.5 text-[11px] bg-white border border-slate-300 rounded hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Expand All
+              </button>
+              <button
+                type="button"
+                onClick={() => fitView({ padding: 0.18, duration: 280 })}
+                className="px-2 py-0.5 text-[11px] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 text-blue-900 font-medium cursor-pointer"
+              >
+                Fit Cluster View
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Relationship Type Toggles & Domain Presets Bar */}
+        {mode !== 'timeline' && activeRelationshipTypes.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-700 mr-1">Relationship Type Toggles:</span>
+              <button
+                type="button"
+                onClick={() => applyRelationshipPreset('ALL')}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                  hiddenRelTypes.length === 0
+                    ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                    : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                Show All ({relationships.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRelationshipPreset('FINANCIAL')}
+                className="px-2 py-0.5 rounded text-[11px] font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100 cursor-pointer"
+              >
+                Financial Links Only
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRelationshipPreset('INFRASTRUCTURE')}
+                className="px-2 py-0.5 rounded text-[11px] font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100 cursor-pointer"
+              >
+                Infrastructure &amp; DNS Only
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRelationshipPreset('COMMS_ATTRIBUTION')}
+                className="px-2 py-0.5 rounded text-[11px] font-medium border bg-white text-slate-700 border-slate-300 hover:bg-slate-100 cursor-pointer"
+              >
+                Comms &amp; Attribution Only
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRelationshipPreset('INVERT')}
+                className="px-2 py-0.5 rounded text-[11px] font-medium border bg-white text-slate-600 border-slate-300 hover:bg-slate-100 cursor-pointer"
+              >
+                Invert
+              </button>
+              <span className="text-slate-300 mx-0.5">|</span>
+              {activeRelationshipTypes.map(([relType, count]) => {
+                const isHidden = hiddenRelTypes.includes(relType);
+                const label = RELATIONSHIP_TYPE_LABELS[relType] || relType;
+                return (
+                  <button
+                    key={relType}
+                    type="button"
+                    onClick={() =>
+                      setHiddenRelTypes((prev) =>
+                        prev.includes(relType) ? prev.filter((t) => t !== relType) : [...prev, relType]
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                      !isHidden
+                        ? 'bg-blue-50 text-blue-900 border-blue-300 font-semibold'
+                        : 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="text-[10px] opacity-75">({count})</span>
                   </button>
                 );
               })}
             </div>
-          )}
-
-          {savedLayouts.length > 0 && mode === 'graph' && (
-            <select
-              onChange={(e) => {
-                const found = savedLayouts.find((l) => l.id === e.target.value);
-                if (found) applySavedLayout(found);
-              }}
-              defaultValue=""
-              className="px-2 py-1 border border-slate-300 rounded bg-white text-xs"
-            >
-              <option value="" disabled>
-                Restore Saved Layout ({savedLayouts.length})
-              </option>
-              {savedLayouts.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 text-[11px] text-slate-600">
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-5 h-0.5 bg-blue-700" /> Confirmed
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-5 border-t-2 border-dashed border-amber-600" /> Suspected
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-5 border-t-2 border-dotted border-slate-500" /> Unverified
-          </span>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Analytical Non-Attribution Caution Banner */}
@@ -1638,6 +2097,113 @@ function MappingWorkspaceInner({
                 <span className="font-sans text-slate-500 block text-[10px]">Confirmed Recovered</span>
                 <span className="font-semibold text-emerald-700">ZAR {Number(investigation.recovered_funds_zar).toLocaleString()}</span>
               </div>
+            </div>
+          )}
+
+          {/* On-Canvas Cluster & Relationship Quick-Toggle HUD */}
+          {mode !== 'timeline' && (
+            <div className="absolute top-3 right-3 z-10 max-w-xs bg-white/95 backdrop-blur-xs border border-slate-200 rounded-lg shadow-sm text-xs overflow-hidden">
+              <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-3">
+                <span className="font-semibold text-[11px] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                  Canvas Cluster &amp; Edge Controls
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCanvasFilterHud((v) => !v)}
+                  className="text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {showCanvasFilterHud ? 'Minimise' : 'Expand'}
+                </button>
+              </div>
+              {showCanvasFilterHud && (
+                <div className="p-3 space-y-2.5 max-h-72 overflow-y-auto">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-mono uppercase text-slate-500 font-semibold">
+                        Active Clusters ({allClusters.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpatialClusterGrouping((prev) => !prev);
+                          setClusterMorphTick((t) => t + 1);
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border cursor-pointer transition-colors ${
+                          spatialClusterGrouping
+                            ? 'bg-cyan-800 text-white border-cyan-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {spatialClusterGrouping ? 'Cluster Pods: ON' : 'Cluster Pods'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClusterFilter('ALL');
+                          setExcludedClusters([]);
+                          setClusterMorphTick((t) => t + 1);
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer ${
+                          clusterFilter === 'ALL' && excludedClusters.length === 0
+                            ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {allClusters.map((c) => {
+                        const active = clusterFilter === c;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setClusterFilter((prev) => (prev === c ? 'ALL' : c))}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer ${
+                              active
+                                ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                            }`}
+                          >
+                            {c} ({clusterCounts.get(c) || 0})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-100 pt-2">
+                    <div className="text-[10px] font-mono uppercase text-slate-500 font-semibold mb-1">
+                      Relationship Types ({activeRelationshipTypes.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeRelationshipTypes.map(([relType, count]) => {
+                        const isHidden = hiddenRelTypes.includes(relType);
+                        const label = RELATIONSHIP_TYPE_LABELS[relType] || relType;
+                        return (
+                          <button
+                            key={relType}
+                            type="button"
+                            onClick={() =>
+                              setHiddenRelTypes((prev) =>
+                                prev.includes(relType) ? prev.filter((t) => t !== relType) : [...prev, relType]
+                              )
+                            }
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                              !isHidden
+                                ? 'bg-blue-50 text-blue-900 border-blue-200 font-semibold'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                            }`}
+                          >
+                            {label} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
