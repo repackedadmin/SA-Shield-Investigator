@@ -4,6 +4,7 @@ import { apiDownload, apiFetch } from '../lib/api';
 import { DashboardMetrics, Investigation, InvestigatorUser } from '../types/investigation';
 import { CommandCentreKanbanBoard } from './CommandCentreKanbanBoard';
 import { CommandCentreThreatTimeline30d } from './CommandCentreThreatTimeline30d';
+import { CommandCentreGeoHeatmap } from './CommandCentreGeoHeatmap';
 import { GlobalThreatFeed } from './GlobalThreatFeed';
 
 interface Props {
@@ -254,6 +255,9 @@ export function CommandCentre({
         onSelectInvestigation={onSelectInvestigation}
         onRefresh={onRefresh}
       />
+
+      {/* Regional Cybercrime & Scam Call Hotspot Heatmap */}
+      <CommandCentreGeoHeatmap onSelectInvestigation={onSelectInvestigation} />
 
       {/* Primary Investigation Progress Kanban Board */}
       {viewMode === 'kanban' && (

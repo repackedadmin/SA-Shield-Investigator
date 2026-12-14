@@ -930,13 +930,16 @@ export type OsintToolId =
   | 'sherlock'
   | 'maigret'
   | 'holehe'
-  | 'ghunt';
+  | 'ghunt'
+  | 'phoneinfoga'
+  | 'whatsmyname'
+  | 'sa_mobile_recon';
 
 export interface OsintPresetDef {
   id: string;
   label: string;
   description: string;
-  targetType: 'domain' | 'username' | 'email' | 'gaia_or_email' | 'none';
+  targetType: 'domain' | 'username' | 'email' | 'gaia_or_email' | 'phone' | 'username_or_phone' | 'none';
   targetPlaceholder: string;
   previewTemplate: string;
 }
@@ -944,7 +947,7 @@ export interface OsintPresetDef {
 export interface OsintToolInfo {
   id: OsintToolId;
   name: string;
-  category: 'Domain & Infrastructure' | 'Username OSINT' | 'Email & Identity' | 'Modular Recon';
+  category: 'Domain & Infrastructure' | 'Username OSINT' | 'Email & Identity' | 'Modular Recon' | 'Mobile OSINT';
   description: string;
   installed: boolean;
   binaryPath: string | null;
